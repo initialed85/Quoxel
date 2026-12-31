@@ -1,0 +1,8 @@
+node_modules
+dist
+docs
+.git
+.pi
+tests
+*.log
+.DS_Store

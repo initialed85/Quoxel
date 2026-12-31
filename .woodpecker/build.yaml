@@ -1,0 +1,61 @@
+# Build, publish and deploy QUOXEL (client + Colyseus server in one image on :2567).
+#
+# Same shape as bench-chroma-rush/.woodpecker/build.yaml: step 1 builds on
+# beefcake-ci-1's own dockerd (DOCKER_HOST pinned to the node that keeps the cache warm),
+# step 2 is home-ops' kustomize-deploy plugin which stamps the commit sha into
+# clusters/dev/applications/quoxel/kustomization.yaml and pushes; Argo CD rolls it out.
+steps:
+  - name: test
+    image: docker.io/library/node:22-alpine
+    commands:
+      - npm ci --no-audit --no-fund
+      - npm test
+
+  - name: build-and-push
+    image: docker.io/library/docker:cli
+    privileged: true
+    depends_on:
+      - test
+    environment:
+      DOCKER_HOST: tcp://docker-beefcake-ci-1:2375
+      IMAGE: docker.io/initialed85/quoxel
+    backend_options:
+      kubernetes:
+        secrets:
+          - name: dockerhub
+            key: username
+            target:
+              env: DOCKERHUB_USER
+          - name: dockerhub
+            key: token
+            target:
+              env: DOCKERHUB_TOKEN
+    commands:
+      - echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+      - docker build -t "$IMAGE:$CI_COMMIT_SHA" -t "$IMAGE:latest" .
+      - docker push "$IMAGE:$CI_COMMIT_SHA"
+      - docker push "$IMAGE:latest"
+      - docker inspect --format 'digest={{.RepoDigests}}' "$IMAGE:$CI_COMMIT_SHA"
+
+  - name: deploy-home-ops
+    image: docker.io/initialed85/wp-kustomize-deploy:latest
+    depends_on:
+      - build-and-push
+    settings:
+      image: docker.io/initialed85/quoxel
+      dir: clusters/dev/applications/quoxel
+    backend_options:
+      kubernetes:
+        secrets:
+          - name: home-ops-deploy-key
+            key: id_ed25519
+            target:
+              env: PLUGIN_DEPLOY_KEY
+          - name: home-ops-deploy-key
+            key: known_hosts
+            target:
+              env: PLUGIN_KNOWN_HOSTS
+
+when:
+  branch: master
+  event: push

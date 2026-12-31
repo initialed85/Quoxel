@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>QUOXEL</title>
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="stylesheet" href="/web/src/style.css" />
+	</head>
+	<body>
+		<canvas id="game"></canvas>
+
+		<div id="hud" class="hidden">
+			<div id="crosshair">
+				<span class="ch ch-t"></span>
+				<span class="ch ch-b"></span>
+				<span class="ch ch-l"></span>
+				<span class="ch ch-r"></span>
+				<span class="ch-dot"></span>
+			</div>
+			<div id="stats">
+				<div class="stat-line"><span class="label">FPS</span><span id="fps">--</span></div>
+				<div class="stat-line"><span class="label">POS</span><span id="pos">--</span></div>
+			</div>
+			<div id="netbar">
+				<span id="net-dot"></span><span id="net-status">connecting</span>
+				<span class="sep">|</span>
+				<span id="net-players">1</span> <span class="label">PLAYERS</span>
+			</div>
+			<div id="ammo">
+				<div class="ammo-label">SHELLS</div>
+				<div class="ammo-count" id="ammo-count">30</div>
+			</div>
+			<div id="hint">WASD move · SPACE jump · SHIFT/C duck · LMB fire · M mute · ESC pause</div>
+			<div id="veil"></div>
+		</div>
+
+		<div id="overlay">
+			<div class="overlay-inner">
+				<div class="title-row">
+					<div class="title">QUOXEL</div>
+					<div class="title-sub">QUAKE 1&nbsp;/&nbsp;VOXEL&nbsp;/&nbsp;DESTRUCTIBLE</div>
+				</div>
+				<div class="play-prompt" id="play-prompt">
+					<span class="prompt-main">CLICK TO DEPLOY</span>
+					<span class="prompt-sub" id="overlay-status">connecting to arena…</span>
+				</div>
+				<div class="controls">
+					<div><b>W A S D</b> move</div>
+					<div><b>MOUSE</b> look</div>
+					<div><b>SPACE</b> jump</div>
+					<div><b>SHIFT / C</b> duck</div>
+					<div><b>LMB</b> fire</div>
+					<div><b>ESC</b> release mouse</div>
+				</div>
+				<div class="footnote">phase 1 proof · three.js + colyseus · small voxels, big holes</div>
+			</div>
+		</div>
+
+		<script type="module" src="/web/src/main.ts"></script>
+	</body>
+</html>
