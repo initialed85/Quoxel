@@ -1,7 +1,4 @@
-import {
-	PLAYER_HALF_WIDTH,
-	VOXEL_SIZE,
-} from "../constants";
+import { PLAYER_HALF_WIDTH } from "../constants";
 import type { VoxelWorld } from "./world";
 
 export interface Aabb {
@@ -15,13 +12,13 @@ export interface Aabb {
 
 /** True if the axis-aligned box overlaps any solid voxel. */
 export function boxCollides(world: VoxelWorld, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
-	const V = VOXEL_SIZE;
-	const x0 = Math.floor(minX / V);
-	const x1 = Math.floor((maxX - 1e-6) / V);
-	const y0 = Math.floor(minY / V);
-	const y1 = Math.floor((maxY - 1e-6) / V);
-	const z0 = Math.floor(minZ / V);
-	const z1 = Math.floor((maxZ - 1e-6) / V);
+	const V = world.voxelSize;
+	const x0 = Math.floor((minX - world.originX) / V);
+	const x1 = Math.floor((maxX - 1e-6 - world.originX) / V);
+	const y0 = Math.floor((minY - world.originY) / V);
+	const y1 = Math.floor((maxY - 1e-6 - world.originY) / V);
+	const z0 = Math.floor((minZ - world.originZ) / V);
+	const z1 = Math.floor((maxZ - 1e-6 - world.originZ) / V);
 
 	for (let y = y0; y <= y1; y++) {
 		for (let z = z0; z <= z1; z++) {
@@ -69,7 +66,10 @@ export function moveAxis(
 ): { pos: number; blocked: boolean } {
 	const start = axis === "x" ? x : axis === "y" ? y : z;
 	if (delta === 0) return { pos: start, blocked: false };
-	const V = VOXEL_SIZE;
+	const V = world.voxelSize;
+	const OX = world.originX;
+	const OY = world.originY;
+	const OZ = world.originZ;
 	const maxStep = V * 0.5; // sub-step so a single snap is always enough
 	let pos = start;
 	let remaining = delta;
@@ -94,19 +94,20 @@ export function moveAxis(
 		// Snap flush against the blocking voxel face
 		if (axis === "x" || axis === "z") {
 			const half = PLAYER_HALF_WIDTH;
+			const O = axis === "x" ? OX : OZ;
 			if (step > 0) {
-				const voxelFace = Math.floor((next + half) / V) * V;
+				const voxelFace = Math.floor((next + half - O) / V) * V + O;
 				next = voxelFace - half - 1e-3;
 			} else {
-				const voxelFace = (Math.floor((next - half) / V) + 1) * V;
+				const voxelFace = (Math.floor((next - half - O) / V) + 1) * V + O;
 				next = voxelFace + half + 1e-3;
 			}
 		} else {
 			if (step > 0) {
-				const voxelFace = Math.floor((next + height) / V) * V;
+				const voxelFace = Math.floor((next + height - OY) / V) * V + OY;
 				next = voxelFace - height - 1e-3;
 			} else {
-				const voxelFace = (Math.floor(next / V) + 1) * V;
+				const voxelFace = (Math.floor((next - OY) / V) + 1) * V + OY;
 				next = voxelFace + 1e-3;
 			}
 		}

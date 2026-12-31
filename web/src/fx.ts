@@ -73,6 +73,8 @@ export class Fx {
 	private debris: Debris[] = [];
 	private dummy = new THREE.Object3D();
 	private tmpColor = new THREE.Color();
+	/** optional per-material colour lookup (Quake texture layers) */
+	voxelColours?: (type: number) => [number, number, number];
 
 	private sparkGeo: THREE.BufferGeometry;
 	private sparkPositions: Float32Array;
@@ -197,7 +199,7 @@ export class Fx {
 		let spawned = 0;
 		for (let i = 0; i < removed.length && spawned < budget; i += stride) {
 			const v = removed[i];
-			const col = VOXEL_COLOURS[v.type] ?? VOXEL_COLOURS[1];
+			const col = this.voxelColours ? this.voxelColours(v.type) : (VOXEL_COLOURS[v.type] ?? VOXEL_COLOURS[1]);
 			const cx = (v.x + 0.5) * VOXEL_SIZE;
 			const cy = (v.y + 0.5) * VOXEL_SIZE;
 			const cz = (v.z + 0.5) * VOXEL_SIZE;

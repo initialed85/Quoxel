@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_HEIGHT, PLAYER_HEIGHT_DUCK, VOXEL_SIZE } from "../../shared/constants";
-import { createParticleTexture } from "./textures";
+import { parseMdl, type Mdl } from "./q1/mdl";
 
 interface RemoteTarget {
 	name: string;
@@ -16,9 +16,9 @@ interface RemoteTarget {
 
 interface Avatar {
 	group: THREE.Group;
-	legL: THREE.Group;
-	legR: THREE.Group;
-	armR: THREE.Group;
+	legL: THREE.Group | null;
+	legR: THREE.Group | null;
+	armR: THREE.Group | null;
 	muzzleFlash: THREE.Mesh;
 	nameSprite: THREE.Sprite;
 	target: RemoteTarget;
@@ -29,6 +29,13 @@ interface Avatar {
 	speed: number;
 	duckLerp: number;
 	flashTimer: number;
+	// MDL-based ranger (Quake maps) vs boxy fallback avatar (arena)
+	mdlMesh: THREE.Mesh | null;
+	mdl: Mdl | null;
+	standFrames: number[];
+	runFrames: number[];
+	currentFrame: number;
+	animTime: number;
 }
 
 const PALETTE = [
@@ -57,6 +64,74 @@ function makeNameSprite(name: string, colour: string): THREE.Sprite {
 	const sprite = new THREE.Sprite(mat);
 	sprite.scale.set(30, 7.5, 1);
 	return sprite;
+}
+
+function buildMdlAvatar(name: string, index: number, muzzleTex: THREE.Texture, mdl: Mdl): Avatar {
+	const group = new THREE.Group();
+	const mat = new THREE.MeshBasicMaterial({
+		map: mdl.skinTex,
+		vertexColors: true,
+		color: new THREE.Color(0.95, 0.9, 0.84),
+		fog: true,
+	});
+	const standFrames: number[] = [];
+	for (let i = 1; i <= 5; i++) {
+		const f = mdl.frameIndexByName.get(`stand${i}`);
+		if (f !== undefined) standFrames.push(f);
+	}
+	const runFrames: number[] = [];
+	for (let i = 1; i <= 6; i++) {
+		const f = mdl.frameIndexByName.get(`axrun${i}`) ?? mdl.frameIndexByName.get(`rockrun${i}`);
+		if (f !== undefined) runFrames.push(f);
+	}
+	if (standFrames.length === 0) standFrames.push(0);
+	if (runFrames.length === 0) runFrames.push(standFrames[0]);
+	const startFrame = standFrames[0];
+	const mesh = new THREE.Mesh(mdl.frameGeometry(startFrame), mat);
+	// player.mdl is authored around the Quake bbox centre (feet at -24)
+	mesh.position.y = 24;
+	mesh.frustumCulled = false;
+	group.add(mesh);
+
+	const flashMat = new THREE.MeshBasicMaterial({
+		map: muzzleTex,
+		transparent: true,
+		blending: THREE.AdditiveBlending,
+		depthWrite: false,
+		fog: false,
+		opacity: 0.9,
+	});
+	const muzzleFlash = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), flashMat);
+	muzzleFlash.position.set(14, 2, 16);
+	muzzleFlash.visible = false;
+	group.add(muzzleFlash);
+
+	const nameSprite = makeNameSprite(name, index % 2 === 0 ? "#ffd28a" : "#9fe0ff");
+	nameSprite.position.set(0, 72, 0);
+	group.add(nameSprite);
+
+	return {
+		group,
+		legL: null,
+		legR: null,
+		armR: null,
+		muzzleFlash,
+		nameSprite,
+		target: { name, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, duck: false, moving: false, onGround: true },
+		initialised: false,
+		walkPhase: 0,
+		lastX: 0,
+		lastZ: 0,
+		speed: 0,
+		duckLerp: 0,
+		flashTimer: 0,
+		mdlMesh: mesh,
+		mdl,
+		standFrames,
+		runFrames,
+		currentFrame: startFrame,
+		animTime: 0,
+	};
 }
 
 function buildAvatar(name: string, index: number, muzzleTex: THREE.Texture): Avatar {
@@ -144,6 +219,12 @@ function buildAvatar(name: string, index: number, muzzleTex: THREE.Texture): Ava
 		speed: 0,
 		duckLerp: 0,
 		flashTimer: 0,
+		mdlMesh: null,
+		mdl: null,
+		standFrames: [],
+		runFrames: [],
+		currentFrame: 0,
+		animTime: 0,
 	};
 }
 
@@ -151,12 +232,23 @@ export class RemotePlayers {
 	readonly group = new THREE.Group();
 	private avatars = new Map<string, Avatar>();
 	private index = 0;
+	private playerMdl: Mdl | null = null;
 
 	constructor(
 		private scene: THREE.Scene,
 		private muzzleTex: THREE.Texture,
 	) {
 		scene.add(this.group);
+	}
+
+	/** Use the real Quake ranger model for remote players (used on Quake maps). */
+	setPlayerMdl(mdl: Mdl): void {
+		this.playerMdl = mdl;
+		// rebuild any existing avatars with the new model
+		for (const [id, avatar] of this.avatars) {
+			this.group.remove(avatar.group);
+			this.avatars.delete(id);
+		}
 	}
 
 	/** Update targets from the latest Colyseus state. */
@@ -167,7 +259,9 @@ export class RemotePlayers {
 			seen.add(id);
 			let avatar = this.avatars.get(id);
 			if (!avatar) {
-				avatar = buildAvatar(p.name || "player", this.index++, this.muzzleTex);
+				avatar = this.playerMdl
+					? buildMdlAvatar(p.name || "player", this.index++, this.muzzleTex, this.playerMdl)
+					: buildAvatar(p.name || "player", this.index++, this.muzzleTex);
 				this.avatars.set(id, avatar);
 				this.group.add(avatar.group);
 			}
@@ -221,8 +315,9 @@ export class RemotePlayers {
 			avatar.group.position.y += (t.y - avatar.group.position.y) * k;
 			avatar.group.position.z += (t.z - avatar.group.position.z) * k;
 
-			// yaw with shortest-arc wrap
-			let dy = t.yaw - avatar.group.rotation.y;
+			// yaw with shortest-arc wrap (MDL ranger faces local +Z, first-person yaw faces -Z)
+			const yawOffset = avatar.mdlMesh ? Math.PI / 2 : 0;
+			let dy = t.yaw + yawOffset - avatar.group.rotation.y;
 			while (dy > Math.PI) dy -= Math.PI * 2;
 			while (dy < -Math.PI) dy += Math.PI * 2;
 			avatar.group.rotation.y += dy * k;
@@ -243,20 +338,35 @@ export class RemotePlayers {
 			const moving = avatar.speed > 25 && t.onGround;
 			const amp = THREE.MathUtils.clamp(avatar.speed / 300, 0, 1);
 			if (moving) avatar.walkPhase += dt * (4 + avatar.speed * 0.035);
-			const swing = moving ? Math.sin(avatar.walkPhase) * 0.75 * amp : 0;
-			avatar.legL.rotation.x = THREE.MathUtils.lerp(avatar.legL.rotation.x, swing, Math.min(1, dt * 14));
-			avatar.legR.rotation.x = THREE.MathUtils.lerp(avatar.legR.rotation.x, -swing, Math.min(1, dt * 14));
-			// in-air legs tuck slightly, gun arm sways a little
-			if (!t.onGround) {
-				avatar.legL.rotation.x = 0.35;
-				avatar.legR.rotation.x = -0.2;
+
+			if (avatar.mdlMesh && avatar.mdl) {
+				avatar.animTime += dt;
+				let frame: number;
+				if (!t.onGround) {
+					frame = avatar.runFrames[1] ?? avatar.runFrames[0];
+				} else if (moving) {
+					const fps = 5 + avatar.speed * 0.04;
+					frame = avatar.runFrames[Math.floor(avatar.animTime * fps) % avatar.runFrames.length];
+				} else {
+					frame = avatar.standFrames[Math.floor(avatar.animTime * 2.5) % avatar.standFrames.length];
+				}
+				if (frame !== avatar.currentFrame) {
+					avatar.currentFrame = frame;
+					avatar.mdlMesh.geometry = avatar.mdl.frameGeometry(frame);
+				}
+			} else if (avatar.legL && avatar.legR && avatar.armR) {
+				const swing = moving ? Math.sin(avatar.walkPhase) * 0.75 * amp : 0;
+				avatar.legL.rotation.x = THREE.MathUtils.lerp(avatar.legL.rotation.x, swing, Math.min(1, dt * 14));
+				avatar.legR.rotation.x = THREE.MathUtils.lerp(avatar.legR.rotation.x, -swing, Math.min(1, dt * 14));
+				if (!t.onGround) {
+					avatar.legL.rotation.x = 0.35;
+					avatar.legR.rotation.x = -0.2;
+				}
+				avatar.armR.rotation.x = THREE.MathUtils.lerp(avatar.armR.rotation.x, Math.sin(avatar.walkPhase * 0.5) * 0.06 * amp, Math.min(1, dt * 8));
 			}
-			avatar.armR.rotation.x = THREE.MathUtils.lerp(avatar.armR.rotation.x, Math.sin(avatar.walkPhase * 0.5) * 0.06 * amp, Math.min(1, dt * 8));
 
 			// name sprite floats and stays upright in world space
 			avatar.nameSprite.position.y = 72 * (1 / Math.max(0.3, heightScale));
-			const camDist = 0;
-			void camDist;
 
 			if (avatar.flashTimer > 0) {
 				avatar.flashTimer -= dt;

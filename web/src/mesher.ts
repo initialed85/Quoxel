@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, VOXEL_SIZE, Voxel, type VoxelType } from "../../shared/constants";
+import { CHUNK_SIZE, Voxel, type VoxelType } from "../../shared/constants";
 import type { VoxelWorld } from "../../shared/voxel/world";
 import { ATLAS_TILES, Tile } from "./textures";
 
@@ -13,6 +13,7 @@ export interface GeometryData {
 export interface ChunkMeshData {
 	solid: GeometryData | null;
 	light: GeometryData | null;
+	layers?: undefined;
 }
 
 type Vec3 = [number, number, number];
@@ -170,11 +171,12 @@ function emitFace(
 
 	const variation = 0.94 + hash3(vx * 3 + 1, vy * 5 + 2, vz * 7 + 3) * 0.1;
 
+	const V = world.voxelSize;
 	for (let i = 0; i < 4; i++) {
 		const c = face.corners[i];
-		const px = (vx + c[0]) * VOXEL_SIZE;
-		const py = (vy + c[1]) * VOXEL_SIZE;
-		const pz = (vz + c[2]) * VOXEL_SIZE;
+		const px = world.originX + (vx + c[0]) * V;
+		const py = world.originY + (vy + c[1]) * V;
+		const pz = world.originZ + (vz + c[2]) * V;
 		data.positions.push(px, py, pz);
 		data.normals.push(nAx, nAy, nAz);
 

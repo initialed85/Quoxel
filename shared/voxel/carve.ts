@@ -1,4 +1,4 @@
-import { VOXEL_SIZE, Voxel } from "../constants";
+import { Voxel } from "../constants";
 import type { VoxelWorld } from "./world";
 
 /** One removed voxel; flattened to [x, y, z, type, ...] for the wire. */
@@ -29,9 +29,10 @@ export function carveSphere(
 	radiusVoxels: number,
 	out: RemovedVoxel[] = [],
 ): RemovedVoxel[] {
-	const cx = cxUnits / VOXEL_SIZE;
-	const cy = cyUnits / VOXEL_SIZE;
-	const cz = czUnits / VOXEL_SIZE;
+	const V = world.voxelSize;
+	const cx = (cxUnits - world.originX) / V;
+	const cy = (cyUnits - world.originY) / V;
+	const cz = (czUnits - world.originZ) / V;
 	const r = radiusVoxels;
 
 	const minX = Math.floor(cx - r);
@@ -90,17 +91,23 @@ export function decodeRemoved(flat: number[]): RemovedVoxel[] {
 	return out;
 }
 
-/**
- * Where to centre the crater for a ray hit on a voxel face: just inside the
- * surface so the blast opens a hole rather than nibbling the face.
- */
-export function craterCentre(
+/** Crater radius in voxels for a given voxel size: roughly a 20u-wide blast. */
+export function carveRadiusForVoxelSize(voxelSize: number): number {
+	// 4u arena voxels -> 2.5 (10u radius); 8u E1M1 voxels -> 1.55 (12u radius)
+	return Math.max(1.55, 10 / voxelSize);
+}
+
+/** World-space crater centre for a hit on a specific world (handles voxel size/origin). */
+export function craterCentreWorld(
+	world: VoxelWorld,
 	hit: { x: number; y: number; z: number; nx: number; ny: number; nz: number },
 	radiusVoxels: number,
 ): [number, number, number] {
 	const inset = Math.max(0.35, Math.min(0.85, radiusVoxels * 0.35));
-	const vx = hit.x + 0.5 + hit.nx * inset;
-	const vy = hit.y + 0.5 + hit.ny * inset;
-	const vz = hit.z + 0.5 + hit.nz * inset;
-	return [vx * VOXEL_SIZE, vy * VOXEL_SIZE, vz * VOXEL_SIZE];
+	const V = world.voxelSize;
+	return [
+		world.originX + (hit.x + 0.5 + hit.nx * inset) * V,
+		world.originY + (hit.y + 0.5 + hit.ny * inset) * V,
+		world.originZ + (hit.z + 0.5 + hit.nz * inset) * V,
+	];
 }

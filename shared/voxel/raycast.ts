@@ -1,4 +1,4 @@
-import { VOXEL_SIZE, type VoxelType } from "../constants";
+import type { VoxelType } from "../constants";
 import type { VoxelWorld } from "./world";
 
 export interface RaycastHit {
@@ -18,6 +18,7 @@ export interface RaycastHit {
 /**
  * Amanatides & Woo voxel traversal. Origin and direction are in world units;
  * the direction does not need to be normalised (it is normalised here).
+ * Works for any VoxelWorld voxel size / origin.
  */
 export function raycastVoxel(
 	world: VoxelWorld,
@@ -35,10 +36,14 @@ export function raycastVoxel(
 	dy /= len;
 	dz /= len;
 
-	const V = VOXEL_SIZE;
-	let x = Math.floor(ox / V);
-	let y = Math.floor(oy / V);
-	let z = Math.floor(oz / V);
+	const V = world.voxelSize;
+	const X0 = world.originX;
+	const Y0 = world.originY;
+	const Z0 = world.originZ;
+
+	let x = Math.floor((ox - X0) / V);
+	let y = Math.floor((oy - Y0) / V);
+	let z = Math.floor((oz - Z0) / V);
 
 	const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
 	const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
@@ -48,9 +53,10 @@ export function raycastVoxel(
 	const tDeltaY = stepY !== 0 ? Math.abs(V / dy) : Infinity;
 	const tDeltaZ = stepZ !== 0 ? Math.abs(V / dz) : Infinity;
 
-	let tMaxX = stepX > 0 ? ((x + 1) * V - ox) / dx : stepX < 0 ? (x * V - ox) / dx : Infinity;
-	let tMaxY = stepY > 0 ? ((y + 1) * V - oy) / dy : stepY < 0 ? (y * V - oy) / dy : Infinity;
-	let tMaxZ = stepZ > 0 ? ((z + 1) * V - oz) / dz : stepZ < 0 ? (z * V - oz) / dz : Infinity;
+	// world coord of the next voxel boundary along each axis
+	let tMaxX = stepX > 0 ? ((x + 1) * V + X0 - ox) / dx : stepX < 0 ? (x * V + X0 - ox) / dx : Infinity;
+	let tMaxY = stepY > 0 ? ((y + 1) * V + Y0 - oy) / dy : stepY < 0 ? (y * V + Y0 - oy) / dy : Infinity;
+	let tMaxZ = stepZ > 0 ? ((z + 1) * V + Z0 - oz) / dz : stepZ < 0 ? (z * V + Z0 - oz) / dz : Infinity;
 
 	let nx = 0;
 	let ny = 0;
@@ -62,7 +68,7 @@ export function raycastVoxel(
 		return { x, y, z, nx: 0, ny: 0, nz: 0, t: 0, type: world.get(x, y, z) };
 	}
 
-	for (let i = 0; i < 16384; i++) {
+	for (let i = 0; i < 32768; i++) {
 		if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
 			t = tMaxX;
 			x += stepX;
@@ -88,10 +94,10 @@ export function raycastVoxel(
 
 		if (t > maxDist) return null;
 
-		// Leaving the grid: nothing more to hit (out-of-bounds is air).
-		if (stepX >= 0 ? x > world.sx : x < 0) return null;
-		if (stepY >= 0 ? y > world.sy : y < 0) return null;
-		if (stepZ >= 0 ? z > world.sz : z < 0) return null;
+		// Left the grid on the side we are travelling towards: nothing more to hit.
+		if (stepX > 0 ? x >= world.sx : stepX < 0 ? x < 0 : false) return null;
+		if (stepY > 0 ? y >= world.sy : stepY < 0 ? y < 0 : false) return null;
+		if (stepZ > 0 ? z >= world.sz : stepZ < 0 ? z < 0 : false) return null;
 
 		if (world.inBounds(x, y, z) && world.isSolid(x, y, z)) {
 			return { x, y, z, nx, ny, nz, t, type: world.get(x, y, z) };

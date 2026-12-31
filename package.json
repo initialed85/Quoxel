@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "NODE_ENV=production node dist/server/server.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "convert:q1": "tsx tools/convert-q1.ts"
   },
   "dependencies": {
     "@colyseus/schema": "^5.0.53",

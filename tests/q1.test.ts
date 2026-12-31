@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { carveRadiusForVoxelSize, carveSphere, craterCentreWorld } from "../shared/voxel/carve";
+import { raycastVoxel } from "../shared/voxel/raycast";
+import { VoxelWorld } from "../shared/voxel/world";
+import { moveAxis, playerCollides } from "../shared/voxel/physics";
+import { decodeRle, encodeRle, MAP_HEADER_BYTES, MAP_MAGIC, parseAtlasBinary, parseMapBinary, sampleLight, type Q1MapMeta } from "../shared/q1/format";
+
+test("RLE round-trips arbitrary grids", () => {
+	const src = new Uint8Array([0, 0, 0, 5, 5, 1, 0, 9, 9, 9, 9, 9, 3, 0, 0]);
+	const rle = encodeRle(src);
+	assert.ok(rle.length < src.length + 4);
+	const out = new Uint8Array(src.length);
+	decodeRle(rle, out);
+	assert.deepEqual(Buffer.from(out), Buffer.from(src));
+
+	// long run with multi-byte varint length
+	const big = new Uint8Array(40000).fill(7);
+	big[39999] = 8;
+	const out2 = new Uint8Array(big.length);
+	decodeRle(encodeRle(big), out2);
+	assert.deepEqual(Buffer.from(out2), Buffer.from(big));
+});
+
+test("map binary parser round-trips grid + light volume", () => {
+	const world = new VoxelWorld(8, 4, 8, 8, -32, -16, 0);
+	world.set(1, 1, 1, 3);
+	world.set(2, 1, 1, 3);
+	const rle = encodeRle(world.data);
+	const lsx = 2,
+		lsy = 1,
+		lsz = 2;
+	const light = new Uint8Array(lsx * lsy * lsz * 3).fill(120);
+	const bin = new Uint8Array(MAP_HEADER_BYTES + rle.length + light.length);
+	const dv = new DataView(bin.buffer);
+	dv.setUint32(0, MAP_MAGIC, true);
+	dv.setUint32(4, 8, true);
+	dv.setUint32(8, 4, true);
+	dv.setUint32(12, 8, true);
+	dv.setUint32(16, rle.length, true);
+	dv.setUint32(20, lsx, true);
+	dv.setUint32(24, lsy, true);
+	dv.setUint32(28, lsz, true);
+	dv.setUint32(32, 4, true);
+	dv.setUint32(36, MAP_HEADER_BYTES, true);
+	dv.setUint32(40, MAP_HEADER_BYTES + rle.length, true);
+	bin.set(rle, MAP_HEADER_BYTES);
+	bin.set(light, MAP_HEADER_BYTES + rle.length);
+	const meta = {
+		name: "test",
+		voxelSize: 8,
+		dims: [8, 4, 8],
+		origin: [-32, -16, 0],
+		spawn: [0, 0, 0],
+		spawnYaw: 0,
+		textures: [{ name: "x", layer: 0, w: 64, h: 64 }],
+		lightDims: [lsx, lsy, lsz],
+		lightCellVoxels: 4,
+		entities: [],
+		items: [],
+	} satisfies Q1MapMeta;
+	const parsed = parseMapBinary(meta, bin);
+	assert.equal(parsed.world.voxelSize, 8);
+	assert.equal(parsed.world.originX, -32);
+	assert.equal(parsed.world.get(1, 1, 1), 3);
+	assert.equal(parsed.world.get(2, 1, 1), 3);
+	assert.equal(parsed.world.get(0, 0, 0), 0);
+	assert.deepEqual(Buffer.from(parsed.world.data), Buffer.from(world.data));
+	assert.equal(parsed.light.sx, 2);
+	assert.equal(parsed.light.data[0], 120);
+	const rgb: [number, number, number] = [0, 0, 0];
+	sampleLight(parsed.light, parsed.world, 0, 0, 0, rgb);
+	assert.ok(Math.abs(rgb[0] - 120 / 255) < 1e-6);
+
+	const atlas = new Uint8Array(8 + 2 * 4 * 4 * 4);
+	new DataView(atlas.buffer).setUint32(0, 2, true);
+	new DataView(atlas.buffer).setUint32(4, 4, true);
+	const pa = parseAtlasBinary(atlas);
+	assert.equal(pa.layers, 2);
+	assert.equal(pa.size, 4);
+	assert.equal(pa.data.length, 2 * 4 * 4 * 4);
+});
+
+test("8-unit voxel world: raycast, carve and collision respect voxelSize + origin", () => {
+	const world = new VoxelWorld(16, 8, 16, 8, -64, -32, 0);
+	// solid slab at x = 10 (world x 16..24), air elsewhere
+	for (let y = 0; y < 8; y++) for (let z = 0; z < 16; z++) world.set(10, y, z, 2);
+	const ox = -64 + 4 * 8 + 4; // centre of voxel x=4
+	const hit = raycastVoxel(world, ox, -32 + 4 * 8 + 4, 0, 1, 0, 0);
+	assert.ok(hit);
+	assert.equal(hit.x, 10);
+	assert.equal(hit.nx, -1);
+	// face at voxel x=10 starts at world x = -64 + 10*8 = 16
+	assert.ok(Math.abs(hit.t - (16 - ox)) < 1e-6, `t=${hit.t}`);
+
+	const centre = craterCentreWorld(world, hit, carveRadiusForVoxelSize(8));
+	const removed = carveSphere(world, centre[0], centre[1], centre[2], carveRadiusForVoxelSize(8));
+	assert.ok(removed.length > 0);
+	assert.equal(world.get(hit.x, hit.y, hit.z), 0);
+
+	// moveAxis snapping at 8u grid with origin offset
+	const w2 = new VoxelWorld(16, 8, 16, 8, -64, -32, 0);
+	for (let y = 0; y < 8; y++) for (let z = 0; z < 16; z++) w2.set(10, y, z, 2);
+	const startX = -64 + 5 * 8 + 4; // world x = -20
+	const probe = raycastVoxel;
+	void probe;
+	const res = moveAxis(w2, startX, -32 + 8, 0, 56, "x", 200);
+	assert.equal(res.blocked, true);
+	// should stop flush against the face at world x=16 with half-width 12
+	assert.ok(Math.abs(res.pos - (16 - 12)) < 0.01, `pos=${res.pos}`);
+	assert.equal(playerCollides(w2, res.pos, -32 + 8, 0, 56), false);
+});
+
+const q1Dir = path.resolve(process.cwd(), "public/q1");
+test("converted e1m1 assets load and look sane", { skip: !fs.existsSync(path.join(q1Dir, "e1m1.json")) }, () => {
+	const meta = JSON.parse(fs.readFileSync(path.join(q1Dir, "e1m1.json"), "utf8")) as Q1MapMeta;
+	const bin = new Uint8Array(fs.readFileSync(path.join(q1Dir, "e1m1.bin")));
+	const parsed = parseMapBinary(meta, bin);
+	assert.equal(parsed.world.voxelSize, 8);
+	assert.equal(meta.name, "e1m1");
+	assert.ok(meta.textures.length > 30, `textures=${meta.textures.length}`);
+	assert.ok(meta.items.length > 5, `items=${meta.items.length}`);
+	// solidity: solid voxels exist and air is the majority near the top
+	let solid = 0;
+	for (let i = 0; i < parsed.world.data.length; i += 997) if (parsed.world.data[i] !== 0) solid++;
+	assert.ok(solid > 0);
+	// spawn must be in open space with a floor nearby
+	const sx = parsed.world.voxelX(meta.spawn[0]);
+	const sy = parsed.world.voxelY(meta.spawn[1]);
+	const sz = parsed.world.voxelZ(meta.spawn[2]);
+	assert.equal(parsed.world.isSolid(sx, sy, sz), false, "spawn voxel should be air");
+	assert.equal(parsed.world.isSolid(sx, sy, sz), false);
+	let foundFloor = false;
+	for (let y = sy - 1; y >= Math.max(0, sy - 6); y--) {
+		if (parsed.world.isSolid(sx, y, sz)) foundFloor = true;
+	}
+	assert.ok(foundFloor, "spawn should have a floor beneath it");
+	// every material id refers to a valid texture layer
+	const maxId = meta.textures.length;
+	for (let i = 0; i < parsed.world.data.length; i += 1013) {
+		const v = parsed.world.data[i];
+		assert.ok(v <= maxId, `material id ${v} > layers ${maxId}`);
+	}
+	const atlas = parseAtlasBinary(new Uint8Array(fs.readFileSync(path.join(q1Dir, "atlas.bin"))));
+	assert.equal(atlas.layers, meta.textures.length);
+	assert.equal(atlas.size, 128);
+});

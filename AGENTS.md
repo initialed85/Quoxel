@@ -30,5 +30,21 @@ Quake 1 in the browser, everything small destructible voxels. Three.js + TS + Co
 - Renderer: WebGLRenderer(antialias:false) → EffectComposer(RenderPass → UnrealBloom →
   FinalShader → SMAAShadowPass → OutputPass). PCFShadowMap (PCFSoftShadowMap removed in r185+).
 - Wire debug/test hooks live on `window.__quoxel` (ready, stats, shoot, look, setKey, start).
-- Quake 1 assets for phase 2 live in `~/Projects/Home/Quake/WinQuake/id1` (pak0/pak1),
-  not in this repo — don't commit game data.
+- Quake 1 pak lives in `~/Projects/Home/Quake/WinQuake/id1` (pak0/pak1). `npm run convert:q1`
+  regenerates `public/q1/` (e1m1.json/bin, atlas.bin, palette.lmp, mdl/, sounds/) from it;
+  those generated assets ARE committed so CI/Docker can build without the pak. Converter
+  flags: `--map e1m1 --pak <dir> --out <dir>`. Voxel size 8u; grid dims/origin are in the
+  JSON meta (not global constants — `VoxelWorld` carries `voxelSize` + `originX/Y/Z`).
+- Q1 rendering: `web/src/q1/material.ts` patches `#include <map_fragment>` (NOT the
+  expanded chunk — onBeforeCompile sees raw includes) to sample a `DataArrayTexture`
+  via `layer` attribute; `q1Mesher.ts` builds world-aligned UVs + vertex colour =
+  coarse light volume (trilinear) × AO (unlit MeshBasicMaterial). `WorldView` supports
+  lazy chunk streaming (`lazyRadiusChunks`) for the 504-chunk E1M1 grid; edits to
+  unloaded chunks just stay in the grid until loaded.
+- Server loads the same `public/q1` (or `dist/client/q1` in prod) via `server/q1Assets.ts`.
+  Room names: `quoxel` (defineRoom defaultOptions `{map:"e1m1"}`), `arena` (`{map:"arena"}`).
+- MDL: `web/src/q1/mdl.ts` parses IDPO v6 (paletted skins via `palette.lmp`, frames
+  converted Quake(x,y,z) → engine(x,z,-y)); `items.ts` renders item entities bobbing/spinning;
+  `remotePlayers.ts` uses `player.mdl` ranger (yawOffset +π/2, mesh y+24 for feet anchor).
+- Quake map textures/lightmaps come from the BSP itself (miptex + lighting lump); the
+  `gfx/palette.lmp` is only needed for MDL skins and miptex palettes at convert time.

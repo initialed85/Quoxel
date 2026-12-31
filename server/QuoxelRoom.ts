@@ -1,12 +1,13 @@
 import { Room, type Client } from "colyseus";
-import { SPAWN_POINT, VOXEL_SIZE, WORLD_X, WORLD_Y, WORLD_Z } from "../shared/constants";
+import { PLAYER_HEIGHT, SPAWN_POINT, VOXEL_SIZE, WORLD_X, WORLD_Y, WORLD_Z } from "../shared/constants";
 import { PlayerStateSchema, RoomStateSchema, type EditMessage, type FireMessage, type RoomState } from "../shared/net/schema";
-import { carveSphere, craterCentre, encodeRemoved, type RemovedVoxel } from "../shared/voxel/carve";
+import { carveRadiusForVoxelSize, carveSphere, craterCentreWorld, encodeRemoved, type RemovedVoxel } from "../shared/voxel/carve";
+import { playerCollides } from "../shared/voxel/physics";
 import { raycastVoxel } from "../shared/voxel/raycast";
 import { generateRoom, VoxelWorld } from "../shared/voxel/world";
+import { loadQ1ServerMap } from "./q1Assets";
 
-const CARVE_RADIUS = 2.4; // voxels
-const MAX_FIRE_RANGE = 2048;
+const MAX_FIRE_RANGE = 4096;
 const MIN_FIRE_INTERVAL_MS = 90;
 
 export interface MoveMessage {
@@ -20,6 +21,17 @@ export interface MoveMessage {
 	onGround: boolean;
 }
 
+export interface QuoxelRoomOptions {
+	map?: string; // "e1m1" (default) or "arena"
+}
+
+interface SpawnPoint {
+	x: number;
+	y: number;
+	z: number;
+	yaw: number;
+}
+
 function isFiniteNumber(v: unknown): v is number {
 	return typeof v === "number" && Number.isFinite(v);
 }
@@ -28,14 +40,52 @@ function clamp(v: number, lo: number, hi: number): number {
 	return v < lo ? lo : v > hi ? hi : v;
 }
 
+function quakeAngleToYaw(deg: number): number {
+	const a = (deg * Math.PI) / 180;
+	return Math.atan2(-Math.cos(a), Math.sin(a));
+}
+
 export class QuoxelRoom extends Room<{ state: RoomState }> {
-	// Authoritative world; identical to the clients' procedural room
-	private world = new VoxelWorld();
+	private world!: VoxelWorld;
+	private carveRadiusVoxels = 2.5;
+	private mapName = "e1m1";
+	private spawns: SpawnPoint[] = [];
 	private lastFireAt = new Map<string, number>();
 	private spawnCounter = 0;
 
-	onCreate(): void {
-		generateRoom(this.world);
+	onCreate(options?: QuoxelRoomOptions): void {
+		this.mapName = options?.map ?? "e1m1";
+		if (this.mapName === "arena") {
+			this.world = generateRoom(new VoxelWorld());
+			this.spawns.push({ x: SPAWN_POINT.x, y: SPAWN_POINT.y, z: SPAWN_POINT.z, yaw: 0 });
+			for (let i = 0; i < 6; i++) {
+				const a = (i * Math.PI * 2) / 6;
+				this.spawns.push({
+					x: SPAWN_POINT.x + Math.cos(a) * 22 * VOXEL_SIZE,
+					y: 4 * VOXEL_SIZE,
+					z: SPAWN_POINT.z + Math.sin(a) * 22 * VOXEL_SIZE,
+					yaw: Math.atan2(-Math.cos(a), -Math.sin(a)),
+				});
+			}
+		} else {
+			const loaded = loadQ1ServerMap(this.mapName);
+			this.world = loaded.world;
+			const meta = loaded.meta;
+			this.spawns.push({ x: meta.spawn[0], y: meta.spawn[1], z: meta.spawn[2], yaw: meta.spawnYaw });
+			for (const e of meta.entities) {
+				if ((e.classname === "info_player_deathmatch" || e.classname === "info_player_coop") && e.origin) {
+					const yaw = quakeAngleToYaw(typeof e.angle === "number" ? e.angle : 0);
+					this.spawns.push({ x: e.origin[0], y: e.origin[1] - 24 + 1, z: e.origin[2], yaw });
+				}
+			}
+			// make sure every spawn has some headroom
+			for (const s of this.spawns) this.liftToClearSpace(s);
+			console.log(
+				`[quoxel] room map=${this.mapName} grid=${this.world.sx}x${this.world.sy}x${this.world.sz} voxel=${this.world.voxelSize} spawns=${this.spawns.length}`,
+			);
+		}
+		this.carveRadiusVoxels = carveRadiusForVoxelSize(this.world.voxelSize);
+
 		this.setState(new RoomStateSchema());
 		this.maxClients = 16;
 		this.patchRate = 50;
@@ -44,10 +94,10 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 			const player = this.state.players.get(client.sessionId);
 			if (!player || !msg) return;
 			if (!isFiniteNumber(msg.x) || !isFiniteNumber(msg.y) || !isFiniteNumber(msg.z)) return;
-			const margin = VOXEL_SIZE;
-			player.x = clamp(msg.x, -margin, WORLD_X * VOXEL_SIZE + margin);
-			player.y = clamp(msg.y, -margin, WORLD_Y * VOXEL_SIZE + margin);
-			player.z = clamp(msg.z, -margin, WORLD_Z * VOXEL_SIZE + margin);
+			const margin = VOXEL_SIZE * 2;
+			player.x = clamp(msg.x, this.world.minWorldX - margin, this.world.maxWorldX + margin);
+			player.y = clamp(msg.y, this.world.minWorldY - margin, this.world.maxWorldY + margin);
+			player.z = clamp(msg.z, this.world.minWorldZ - margin, this.world.maxWorldZ + margin);
 			if (isFiniteNumber(msg.yaw)) player.yaw = msg.yaw;
 			if (isFiniteNumber(msg.pitch)) player.pitch = clamp(msg.pitch, -Math.PI / 2, Math.PI / 2);
 			player.duck = !!msg.duck;
@@ -88,9 +138,9 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 				ny = hit.ny;
 				nz = hit.nz;
 
-				const centre = craterCentre(hit, CARVE_RADIUS);
+				const centre = craterCentreWorld(this.world, hit, this.carveRadiusVoxels);
 				const removed: RemovedVoxel[] = [];
-				carveSphere(this.world, centre[0], centre[1], centre[2], CARVE_RADIUS, removed);
+				carveSphere(this.world, centre[0], centre[1], centre[2], this.carveRadiusVoxels, removed);
 				edits = removed;
 			} else {
 				hx = ox + ndx * MAX_FIRE_RANGE;
@@ -115,18 +165,27 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 		});
 	}
 
+	private liftToClearSpace(s: SpawnPoint): void {
+		for (let i = 0; i < 16; i++) {
+			if (!playerCollides(this.world, s.x, s.y, s.z, PLAYER_HEIGHT)) return;
+			s.y += this.world.voxelSize;
+		}
+	}
+
 	onJoin(client: Client, options?: { name?: string }): void {
 		const player = new PlayerStateSchema();
 		const rawName = typeof options?.name === "string" ? options.name.trim().slice(0, 16) : "";
 		player.name = rawName || `player-${client.sessionId.slice(0, 4)}`;
 
-		// spawn in a ring around the centre platform so players don't stack
-		const angle = (this.spawnCounter++ * Math.PI * 2) / 6;
-		const radius = this.spawnCounter === 1 ? 0 : 22 * VOXEL_SIZE;
-		player.x = SPAWN_POINT.x + Math.cos(angle) * radius;
-		player.y = this.spawnCounter === 1 ? SPAWN_POINT.y : 4 * VOXEL_SIZE;
-		player.z = SPAWN_POINT.z + Math.sin(angle) * radius;
-		player.yaw = Math.atan2(-Math.cos(angle), -Math.sin(angle));
+		// pick the next spawn point, nudge sideways if the slot is already taken
+		const spawn = this.spawns[this.spawnCounter % this.spawns.length];
+		const ring = Math.floor(this.spawnCounter / this.spawns.length);
+		this.spawnCounter++;
+		const offset = ring * this.world.voxelSize;
+		player.x = spawn.x + offset;
+		player.y = spawn.y;
+		player.z = spawn.z;
+		player.yaw = spawn.yaw;
 		player.pitch = 0;
 		player.duck = false;
 		player.moving = false;
@@ -141,3 +200,6 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 		this.lastFireAt.delete(client.sessionId);
 	}
 }
+
+// keep unused imports referenced for future multi-map work
+void [WORLD_X, WORLD_Y, WORLD_Z];

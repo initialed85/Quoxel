@@ -5,6 +5,56 @@ export class AudioFx {
 	private noiseBuffer: AudioBuffer | null = null;
 	private ambientNodes: AudioNode[] = [];
 	private enabled = true;
+	private samples = new Map<string, AudioBuffer>();
+	private sampleFiles: Record<string, string> = {
+		fire: "weapons_shotgn2",
+		pump: "weapons_sgun1",
+		blast: "weapons_r_exp3",
+		ric1: "weapons_ric1",
+		ric2: "weapons_ric2",
+		ric3: "weapons_ric3",
+		jump: "player_plyrjmp8",
+		land: "player_land",
+		land2: "player_land2",
+		pickup: "weapons_pkup",
+	};
+
+	/** Load the extracted Quake WAVs (optional; synth SFX remain the fallback). */
+	async loadQuakeSamples(baseUrl: string): Promise<void> {
+		this.init();
+		if (!this.ctx) return;
+		const ctx = this.ctx;
+		await Promise.all(
+			Object.entries(this.sampleFiles).map(async ([key, file]) => {
+				try {
+					const resp = await fetch(`${baseUrl}/sounds/${file}.wav`);
+					if (!resp.ok) return;
+					const buf = await resp.arrayBuffer();
+					const audio = await ctx.decodeAudioData(buf);
+					this.samples.set(key, audio);
+				} catch {
+					// keep synth fallback for this sound
+				}
+			}),
+		);
+	}
+
+	private sample(key: string, volume: number, rate = 1, delay = 0): boolean {
+		const ctx = this.ctx;
+		const master = this.master;
+		if (!ctx || !master || !this.enabled) return false;
+		const buf = this.samples.get(key);
+		if (!buf) return false;
+		const src = ctx.createBufferSource();
+		src.buffer = buf;
+		src.playbackRate.value = rate;
+		const g = ctx.createGain();
+		g.gain.value = Math.max(0, Math.min(1.2, volume));
+		src.connect(g);
+		g.connect(master);
+		src.start(ctx.currentTime + delay);
+		return true;
+	}
 
 	init(): void {
 		if (this.ctx) {
@@ -36,6 +86,10 @@ export class AudioFx {
 
 	get isEnabled(): boolean {
 		return this.enabled;
+	}
+
+	get loadedSamples(): number {
+		return this.samples.size;
 	}
 
 	private noise(opts: {
@@ -101,6 +155,10 @@ export class AudioFx {
 	/** Player's own weapon: punchy shotgun-ish blast. */
 	fire(volume = 1): void {
 		if (volume <= 0.01) return;
+		if (this.sample("fire", volume, 0.94 + Math.random() * 0.12)) {
+			this.sample("pump", volume * 0.55, 0.95 + Math.random() * 0.1, 0.3);
+			return;
+		}
 		this.noise({ dur: 0.26, gain: 0.9 * volume, type: "bandpass", f0: 1800, f1: 260, q: 0.7, attack: 0.001 });
 		this.noise({ dur: 0.4, gain: 0.55 * volume, type: "lowpass", f0: 700, f1: 120, q: 0.5, attack: 0.001 });
 		this.tone({ dur: 0.22, gain: 0.75 * volume, type: "sine", f0: 150, f1: 42 });
@@ -110,20 +168,25 @@ export class AudioFx {
 	/** Debris/rock chunk blasting apart. */
 	blast(volume = 1): void {
 		if (volume <= 0.01) return;
+		if (this.sample("blast", volume * 0.9, 0.82 + Math.random() * 0.2)) return;
 		this.noise({ dur: 0.38, gain: 0.55 * volume, type: "lowpass", f0: 1300, f1: 180, q: 0.6, attack: 0.002 });
 		this.tone({ dur: 0.26, gain: 0.4 * volume, type: "sine", f0: 95, f1: 36 });
 	}
 
 	impact(volume = 1): void {
 		if (volume <= 0.01) return;
+		const key = `ric${1 + Math.floor(Math.random() * 3)}`;
+		if (this.sample(key, volume * 0.7, 0.9 + Math.random() * 0.25)) return;
 		this.noise({ dur: 0.09, gain: 0.35 * volume, type: "bandpass", f0: 2400, f1: 900, q: 1.2, attack: 0.001 });
 	}
 
 	jump(): void {
+		if (this.sample("jump", 0.7, 1)) return;
 		this.tone({ dur: 0.12, gain: 0.14, type: "sine", f0: 180, f1: 240 });
 	}
 
 	land(): void {
+		if (this.sample(Math.random() < 0.5 ? "land" : "land2", 0.7, 1)) return;
 		this.noise({ dur: 0.14, gain: 0.3, type: "lowpass", f0: 420, f1: 110, q: 0.7 });
 		this.tone({ dur: 0.14, gain: 0.22, type: "sine", f0: 110, f1: 48 });
 	}

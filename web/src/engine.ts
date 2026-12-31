@@ -14,8 +14,8 @@ const FinalShader = {
 		resolution: { value: new THREE.Vector2(1, 1) },
 		shake: { value: new THREE.Vector2(0, 0) },
 		aberration: { value: 0.0012 },
-		vignette: { value: 0.55 },
-		grain: { value: 0.028 },
+		vignette: { value: 0.42 },
+		grain: { value: 0.016 },
 		flash: { value: new THREE.Color(0, 0, 0) },
 	},
 	vertexShader: /* glsl */ `
@@ -70,6 +70,10 @@ export class Engine {
 	private smaaPass: SMAAPass;
 	private outputPass: OutputPass;
 
+	private hemi!: THREE.HemisphereLight;
+	private ambient!: THREE.AmbientLight;
+	private spot!: THREE.SpotLight;
+	private lamps: THREE.PointLight[] = [];
 	private shakeAmount = 0;
 	private shakeTime = 0;
 	private flashColor = new THREE.Color(0, 0, 0);
@@ -87,7 +91,7 @@ export class Engine {
 		this.renderer.setSize(window.innerWidth, window.innerHeight);
 		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-		this.renderer.toneMappingExposure = 1.26;
+		this.renderer.toneMappingExposure = 1.38;
 		this.renderer.shadowMap.enabled = true;
 		this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -99,11 +103,12 @@ export class Engine {
 		this.scene.add(this.camera);
 
 		// Ambient fill: cool sky above, warm bounce from below
-		const hemi = new THREE.HemisphereLight(0xaac2e0, 0x7a6e60, 1.0);
-		this.scene.add(hemi);
+		this.hemi = new THREE.HemisphereLight(0xaac2e0, 0x7a6e60, 1.0);
+		this.scene.add(this.hemi);
 
 		// Cool ambient lift so shadows read blue-ish against the warm lamps
-		this.scene.add(new THREE.AmbientLight(0x46506a, 0.55));
+		this.ambient = new THREE.AmbientLight(0x46506a, 0.55);
+		this.scene.add(this.ambient);
 
 		// Key light from above with shadows
 		const spot = new THREE.SpotLight(0xfff1e0, 140, 1400, Math.PI / 2.1, 0.9, 1);
@@ -115,6 +120,7 @@ export class Engine {
 		spot.shadow.camera.far = 900;
 		spot.shadow.bias = -0.0015;
 		spot.shadow.normalBias = 0.6;
+		this.spot = spot;
 		this.scene.add(spot);
 		this.scene.add(spot.target);
 
@@ -128,6 +134,7 @@ export class Engine {
 			const p = new THREE.PointLight(0xffdcb0, 95, 700, 1);
 			p.position.set(lx * VOXEL_SIZE, CEIL_Y * VOXEL_SIZE - 14, lz * VOXEL_SIZE);
 			this.scene.add(p);
+			this.lamps.push(p);
 		}
 
 		// post-processing chain
@@ -144,6 +151,15 @@ export class Engine {
 
 		this.resize();
 		window.addEventListener("resize", () => this.resize());
+	}
+
+	/** Arena uses dynamic lights; Quake maps are lit by baked lightmaps (MDL/viewmodel use a soft fill). */
+	setWorldLightMode(mode: "arena" | "unlit"): void {
+		const arena = mode === "arena";
+		this.spot.intensity = arena ? 140 : 0;
+		for (const p of this.lamps) p.intensity = arena ? 95 : 0;
+		this.hemi.intensity = arena ? 1.0 : 0.65;
+		this.ambient.intensity = arena ? 0.55 : 0.45;
 	}
 
 	resize(): void {

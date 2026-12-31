@@ -13,7 +13,7 @@ import {
 	WORLD_Y,
 	WORLD_Z,
 } from "../shared/constants";
-import { applyRemoved, carveSphere, craterCentre, decodeRemoved, encodeRemoved } from "../shared/voxel/carve";
+import { applyRemoved, carveSphere, craterCentreWorld, decodeRemoved, encodeRemoved } from "../shared/voxel/carve";
 import { raycastVoxel } from "../shared/voxel/raycast";
 import { generateRoom, VoxelWorld } from "../shared/voxel/world";
 import { boxCollides, moveAxis, playerCollides } from "../shared/voxel/physics";
@@ -100,7 +100,7 @@ test("carveSphere removes voxels, leaves a cavity and is deterministic", () => {
 	assert.ok(hit);
 	assert.equal(hit.z, 0);
 	assert.equal(hit.nz, -1);
-	const centre = craterCentre(hit, 3);
+	const centre = craterCentreWorld(a, hit, 3);
 	const removedA = carveSphere(a, centre[0], centre[1], centre[2], 3);
 	const removedB = carveSphere(b, centre[0], centre[1], centre[2], 3);
 	assert.ok(removedA.length > 20, `expected a real crater, removed ${removedA.length}`);
@@ -123,7 +123,7 @@ test("carveSphere removes voxels, leaves a cavity and is deterministic", () => {
 	const origin: [number, number, number] = [60 * VOXEL_SIZE, 30 * VOXEL_SIZE, 60 * VOXEL_SIZE];
 	const wallHit = raycastVoxel(room, origin[0], origin[1], origin[2], 0, 0, -1);
 	assert.ok(wallHit);
-	const c2 = craterCentre(wallHit, 2.2);
+	const c2 = craterCentreWorld(room, wallHit, 2.2);
 	const roomRemoved = carveSphere(room, c2[0], c2[1], c2[2], 2.2);
 	assert.ok(roomRemoved.length > 5, `expected a real crater, removed ${roomRemoved.length}`);
 	for (const v of roomRemoved) assert.equal(room.get(v.x, v.y, v.z), Voxel.Air);

@@ -26,10 +26,10 @@ export class Net {
 		this.onStatus?.(status);
 	}
 
-	async connect(name: string): Promise<void> {
+	async connect(name: string, roomName: string = ROOM_NAME): Promise<void> {
 		this.setStatus("connecting");
 		try {
-			const room = await this.client.joinOrCreate<RoomState>(ROOM_NAME, { name });
+			const room = await this.client.joinOrCreate<RoomState>(roomName, { name });
 			this.room = room as Room<unknown, RoomState>;
 			this.mySessionId = room.sessionId;
 			room.onMessage("*", (type, payload) => {

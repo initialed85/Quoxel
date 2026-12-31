@@ -43,7 +43,7 @@ export const AIR_ACCELERATE = 10;
 export const AIR_WISH_CAP = 30;
 export const FRICTION = 4;
 export const STOP_SPEED = 100;
-export const STEP_HEIGHT = 12; // 3 voxels
+export const STEP_HEIGHT = 18; // Quake's STEPSIZE (2 voxels at 8u, 4 at 4u)
 
 export const SPAWN_POINT = {
 	x: 64 * VOXEL_SIZE + VOXEL_SIZE / 2,
