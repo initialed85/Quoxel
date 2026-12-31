@@ -147,3 +147,45 @@ test("converted e1m1 assets load and look sane", { skip: !fs.existsSync(path.joi
 	assert.equal(atlas.layers, meta.textures.length);
 	assert.equal(atlas.size, 128);
 });
+
+test("weapon defs are coherent and their view/projectile models exist", async () => {
+	const { WEAPONS, radiusVoxelsFor } = await import("../shared/weapons");
+	assert.equal(WEAPONS.length, 7);
+	const slots = new Set(WEAPONS.map((w) => w.slot));
+	assert.equal(slots.size, WEAPONS.length);
+	const kinds = new Set(WEAPONS.map((w) => w.kind));
+	assert.ok(kinds.has("hitscan") && kinds.has("projectile") && kinds.has("lightning"));
+	// every hitscan/projectile weapon has sensible carving
+	for (const w of WEAPONS) {
+		assert.ok(w.cooldownMs >= 50, `${w.id} cooldown`);
+		assert.ok(w.ammoMax > 0, `${w.id} ammo`);
+		if (w.kind === "hitscan") {
+			assert.ok(w.pellets >= 1 && w.spread >= 0, `${w.id} pellets/spread`);
+			assert.ok(radiusVoxelsFor(w.carveUnits, 8) >= 1.35, `${w.id} carve radius`);
+		}
+		if (w.kind === "projectile") {
+			assert.ok(w.projectile, `${w.id} needs projectile def`);
+			assert.ok(w.projectile!.speed > 0, `${w.id} projectile speed`);
+			assert.ok(radiusVoxelsFor(w.projectile!.radiusUnits, 8) >= 1.35, `${w.id} projectile radius`);
+		}
+	}
+	// distinct impacts: shotgun is multi-pellet; super shotgun more; rockets/grenades explode
+	const sg = WEAPONS.find((w) => w.id === "shotgun")!;
+	const ssg = WEAPONS.find((w) => w.id === "supershotgun")!;
+	assert.ok(sg.pellets > 1 && ssg.pellets > sg.pellets);
+	assert.equal(WEAPONS.find((w) => w.id === "rocketlauncher")!.projectile!.explosion, true);
+	assert.equal(WEAPONS.find((w) => w.id === "grenadelauncher")!.projectile!.gravity > 0, true);
+	assert.ok(WEAPONS.find((w) => w.id === "lightning")!.kind === "lightning");
+
+	if (fs.existsSync(q1Dir)) {
+		for (const w of WEAPONS) {
+			assert.ok(fs.existsSync(path.join(q1Dir, "mdl", w.viewMdl)), `missing view model ${w.viewMdl}`);
+		}
+		for (const mdl of ["player.mdl", "grenade.mdl", "missile.mdl"]) {
+			assert.ok(fs.existsSync(path.join(q1Dir, "mdl", mdl)), `missing ${mdl}`);
+		}
+		for (const snd of ["weapons_shotgn2", "weapons_guncock", "weapons_spike2", "weapons_rocket1i", "weapons_lstart", "weapons_r_exp3"]) {
+			assert.ok(fs.existsSync(path.join(q1Dir, "sounds", `${snd}.wav`)), `missing sound ${snd}`);
+		}
+	}
+});

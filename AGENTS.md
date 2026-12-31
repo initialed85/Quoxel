@@ -43,6 +43,16 @@ Quake 1 in the browser, everything small destructible voxels. Three.js + TS + Co
   unloaded chunks just stay in the grid until loaded.
 - Server loads the same `public/q1` (or `dist/client/q1` in prod) via `server/q1Assets.ts`.
   Room names: `quoxel` (defineRoom defaultOptions `{map:"e1m1"}`), `arena` (`{map:"arena"}`).
+- Weapons: `shared/weapons.ts` is the single source of truth (7 defs: kind
+  hitscan/projectile/lightning, pellets, spread, carveUnits, projectile speed/gravity/
+  radius, cooldowns, sounds). Server `handleFire` carves hitscan/lightning (multi-ray,
+  capped 24) and simulates projectiles in `setSimulationInterval(33ms)` broadcasting
+  `edit` (kind 0 hitscan / 1 explosion / 2 lightning, hits[]) and `shot` (projectile
+  spawn) messages; clients render from those (`applyEditMessage`, `handleShot`).
+  Viewmodels: `web/src/q1/viewmodel.ts` loads all `v_*.mdl` (real Quake first-person
+  models; authored eye-centred so we anchor each model bottom-right via bbox,
+  rotation.y=π/2); `web/src/q1/projectiles.ts` renders grenade/missile MDLs + nails.
+  Radius helper `radiusVoxelsFor` floors at 1.35 voxels so every hit chips voxels.
 - MDL: `web/src/q1/mdl.ts` parses IDPO v6 (paletted skins via `palette.lmp`, frames
   converted Quake(x,y,z) → engine(x,z,-y)); `items.ts` renders item entities bobbing/spinning;
   `remotePlayers.ts` uses `player.mdl` ranger (yawOffset +π/2, mesh y+24 for feet anchor).

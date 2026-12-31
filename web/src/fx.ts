@@ -6,7 +6,7 @@ import { VOXEL_COLOURS } from "./textures";
 
 const MAX_DEBRIS = 1600;
 const MAX_SPARKS = 900;
-const MAX_TRACERS = 12;
+const MAX_TRACERS = 28;
 const GRAVITY = 800;
 
 interface Debris {
@@ -56,6 +56,13 @@ interface Tracer {
 	baseOpacity: number;
 }
 
+interface Fireball {
+	mesh: THREE.Mesh;
+	life: number;
+	maxLife: number;
+	radius: number;
+}
+
 interface FlashLight {
 	light: THREE.PointLight;
 	life: number;
@@ -83,13 +90,16 @@ export class Fx {
 	private sparkSlots: number[] = [];
 
 	private tracers: Tracer[] = [];
+	private fireballs: Fireball[] = [];
 	private flashLights: FlashLight[] = [];
 	private motes: THREE.Points;
 	private moteData: { x: number; y: number; z: number; vx: number; vy: number; vz: number; phase: number }[] = [];
 	constructor(
 		private scene: THREE.Scene,
 		particleTex: THREE.Texture,
+		muzzleTex: THREE.Texture,
 	) {
+		void muzzleTex;
 
 		// ---- debris ----
 		const debrisMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.08 });
@@ -142,6 +152,25 @@ export class Fx {
 			mesh.frustumCulled = false;
 			scene.add(mesh);
 			this.tracers.push({ mesh, life: 0, maxLife: 0.08, baseOpacity: 0.9 });
+		}
+
+		// ---- fireball sprites (explosions) ----
+		for (let i = 0; i < 5; i++) {
+			const mat = new THREE.MeshBasicMaterial({
+				map: particleTex,
+				transparent: true,
+				blending: THREE.AdditiveBlending,
+				depthWrite: false,
+				depthTest: true,
+				fog: false,
+				opacity: 0,
+				color: 0xffc070,
+			});
+			const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+			mesh.visible = false;
+			mesh.renderOrder = 5;
+			scene.add(mesh);
+			this.fireballs.push({ mesh, life: 0, maxLife: 0.28, radius: 30 });
 		}
 
 		// ---- impact / muzzle point lights ----
@@ -282,7 +311,7 @@ export class Fx {
 		}
 	}
 
-	addTracer(from: THREE.Vector3, to: THREE.Vector3, colour = 0xffc070, opacity = 0.95): void {
+	addTracer(from: THREE.Vector3, to: THREE.Vector3, colour = 0xffc070, opacity = 0.95, width = 0.7, life = 0.075): void {
 		const len = from.distanceTo(to);
 		if (len < 1) return;
 		let tracer = this.tracers.find((t) => t.life <= 0);
@@ -291,13 +320,59 @@ export class Fx {
 		mesh.position.copy(from).add(to).multiplyScalar(0.5);
 		const dir = new THREE.Vector3().subVectors(to, from).normalize();
 		mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-		mesh.scale.set(0.7, 0.7, len);
+		mesh.scale.set(width, width, len);
 		mesh.visible = true;
 		(mesh.material as THREE.MeshBasicMaterial).color.setHex(colour);
 		(mesh.material as THREE.MeshBasicMaterial).opacity = opacity;
-		tracer.life = 0.075;
-		tracer.maxLife = 0.075;
+		tracer.life = life;
+		tracer.maxLife = life;
 		tracer.baseOpacity = opacity;
+	}
+
+	/** Jagged lightning-style beam made of a few jittered additive segments. */
+	addBeam(from: THREE.Vector3, to: THREE.Vector3, colour = 0xa9d4ff, opacity = 0.95): void {
+		const len = from.distanceTo(to);
+		if (len < 1) return;
+		const dir = new THREE.Vector3().subVectors(to, from).normalize();
+		// perpendicular basis for jitter
+		const perpA = new THREE.Vector3(1, 0, 0);
+		if (Math.abs(dir.x) > 0.9) perpA.set(0, 1, 0);
+		perpA.cross(dir).normalize();
+		const perpB = new THREE.Vector3().crossVectors(dir, perpA).normalize();
+		const segs = Math.min(4, Math.max(2, Math.round(len / 320)));
+		const points: THREE.Vector3[] = [from.clone()];
+		for (let i = 1; i < segs; i++) {
+			const t = i / segs;
+			const jitter = Math.min(14, len * 0.02);
+			points.push(
+				from
+					.clone()
+					.addScaledVector(dir, len * t)
+					.addScaledVector(perpA, (Math.random() - 0.5) * jitter * 2)
+					.addScaledVector(perpB, (Math.random() - 0.5) * jitter * 2),
+			);
+		}
+		points.push(to.clone());
+		for (let i = 0; i < points.length - 1; i++) {
+			const a = points[i];
+			const b = points[i + 1];
+			this.addTracer(a, b, colour, opacity, 2.4, 0.09);
+			this.addTracer(a, b, 0xffffff, opacity * 0.85, 1.0, 0.09);
+		}
+	}
+
+	/** Expanding additive fireball sprite for explosions. */
+	addFireball(x: number, y: number, z: number, radius: number, life = 0.28): void {
+		const fb = this.fireballs.find((f) => f.life <= 0) ?? this.fireballs[0];
+		fb.mesh.position.set(x, y, z);
+		fb.mesh.rotation.z = Math.random() * Math.PI * 2;
+		fb.mesh.visible = true;
+		fb.life = life;
+		fb.maxLife = life;
+		fb.radius = radius;
+		fb.mesh.scale.setScalar(radius * 0.5);
+		(fb.mesh.material as THREE.MeshBasicMaterial).opacity = 1;
+		// face the camera each frame while alive (billboard handled in updateTracers)
 	}
 
 	flashMuzzle(x: number, y: number, z: number, intensity = 900, intensityScale = 1): void {
@@ -324,8 +399,28 @@ export class Fx {
 		this.updateDebris(dt, world);
 		this.updateSparks(dt);
 		this.updateTracers(dt);
+		this.updateFireballs(dt);
 		this.updateFlashLights(dt);
 		this.updateMotes(dt);
+	}
+
+	private updateFireballs(dt: number): void {
+		const cam = this.scene.getObjectByProperty("isCamera", true) as THREE.Camera | null;
+		for (const fb of this.fireballs) {
+			if (fb.life <= 0) continue;
+			fb.life -= dt;
+			const mat = fb.mesh.material as THREE.MeshBasicMaterial;
+			if (fb.life <= 0) {
+				fb.mesh.visible = false;
+				mat.opacity = 0;
+				continue;
+			}
+			const k = 1 - fb.life / fb.maxLife; // 0 -> 1
+			const scale = fb.radius * (0.5 + k * 1.7);
+			fb.mesh.scale.setScalar(scale);
+			mat.opacity = Math.pow(1 - k, 1.4);
+			if (cam) fb.mesh.quaternion.copy(cam.quaternion);
+		}
 	}
 
 	private updateDebris(dt: number, world: VoxelWorld): void {

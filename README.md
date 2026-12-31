@@ -29,8 +29,10 @@ Open a second browser/tab to see another Ranger in the map.
 | mouse | look (pointer lock) |
 | `Space` | jump |
 | `Shift` / `C` | duck |
-| LMB | fire (carves a crater, throws debris) |
-| `M` | mute procedural SFX |
+| LMB | fire current weapon |
+| `1`-`7` / wheel | select weapon (SG, SSG, NG, SNG, GL, RL, LG) |
+| `Q` | last weapon |
+| `M` | mute SFX |
 | `Esc` | release mouse / pause |
 
 ## What's in the box
@@ -53,8 +55,24 @@ Open a second browser/tab to see another Ranger in the map.
 - **Destruction** — server-authoritative hitscan DDA raycast → deterministic jittered
   sphere carve → removed voxel list broadcast to all clients → chunk remesh + instanced
   debris cubes + sparks/dust + tracers. Only chunks touching the edit are rebuilt.
-- **Sounds** — Quake WAVs (shotgun, ricochets, jump/land, explosions) extracted by the
-  converter and played via WebAudio, with procedural synth SFX as fallback.
+- **All 7 Quake weapons** (`shared/weapons.ts`) with real first-person view models
+  (`v_shot`, `v_shot2`, `v_nail`, `v_nail2`, `v_rock`, `v_rock2`, `v_light` MDLs, frame fire
+  animations, bob/sway/recoil/muzzle flash) and distinct voxel impacts:
+  - **Shotgun / Super Shotgun** — 6 / 14 pellet spread hitscan, each pellet chips its own
+    small crater (ragged shotgun blasts in walls).
+  - **Nailgun / Super Nailgun** — fast server-simulated nail projectiles (10/18 per sec)
+    that chip small holes; visible nails with trails.
+  - **Grenade Launcher** — arcing projectile (gravity 800), explodes on impact with a
+    ~26u blast, fireball, debris shower and screen shake.
+  - **Rocket Launcher** — straight fast rocket (`missile.mdl`), ~32u explosion.
+  - **Lightning Gun** — continuous fast-tick hitscan with a jagged additive beam, bright
+    impact flash and rapid tunnel-carving.
+  Server simulates projectiles + carves authoritatively (per-weapon cooldowns, pooled
+  projectiles, multi-ray hitscan edits) and clients render local visual projectiles,
+  beams, explosions and tracers from shared weapon defs.
+- **Sounds** — Quake WAVs for every weapon (guncock, shotgn2, spike2, grenade, rocket1i,
+  lstart, explosions, ricochets, tink, jump/land) extracted by the converter and played
+  via WebAudio, with procedural synth SFX as fallback.
 - **Movement** — Quake-style `PM_Accelerate` / `PM_Friction` / air-strafe cap, gravity
   800, max speed 320, jump 270, ledge step-up (3 voxels), duck with headroom checks,
   axis-separated AABB voxel collision.
@@ -99,5 +117,6 @@ npm start           # production server on :2567 (serves dist/client + websocket
 - [x] Phase 2: Quake 1 resources — BSP → voxel E1M1, WAD/BSP textures, lightmaps, MDL
       models (items + Ranger), Quake WAV sounds — E1M1 playable
 - [x] Phase 3 (early): E1M1 multiplayer (same Colyseus room/edit sync as the arena)
+- [x] Real Quake first-person weapon models + all 7 weapons with unique voxel impacts
 - [ ] Phase 3.5: doors/platforms/triggers, ammo/health BSP items, water/lava
 - [ ] Phase 4: AI — co-op players vs enemies on E1M1

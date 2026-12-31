@@ -618,7 +618,14 @@ fs.writeFileSync(path.join(outDir, "palette.lmp"), palette);
 log(`wrote ${mapName}.json (${(JSON.stringify(meta).length / 1024).toFixed(0)}KB), ${mapName}.bin (${(bin.length / 1024 / 1024).toFixed(2)}MB, rle ${(rle.length / 1024 / 1024).toFixed(2)}MB), atlas.bin (${(atlas.length / 1024 / 1024).toFixed(2)}MB)`);
 
 // ---------- 8: copy MDLs + sounds ----------
-const mdls = new Set<string>(["progs/player.mdl", ...Object.values(ITEM_MODELS).map((m) => `progs/${m}`)]);
+const VIEW_MODELS = ["v_shot.mdl", "v_shot2.mdl", "v_nail.mdl", "v_nail2.mdl", "v_rock.mdl", "v_rock2.mdl", "v_light.mdl"];
+const PROJECTILE_MODELS = ["grenade.mdl", "missile.mdl"];
+const mdls = new Set<string>([
+	"progs/player.mdl",
+	...Object.values(ITEM_MODELS).map((m) => `progs/${m}`),
+	...VIEW_MODELS.map((m) => `progs/${m}`),
+	...PROJECTILE_MODELS.map((m) => `progs/${m}`),
+]);
 for (const mdl of mdls) {
 	const buf = readPak(mdl);
 	if (buf) {
@@ -630,15 +637,24 @@ for (const mdl of mdls) {
 log(`copied ${mdls.size} MDLs`);
 
 const SOUNDS = [
-	"weapons/shotgn2.wav", // shotgun blast
-	"weapons/sgun1.wav", // shotgun pump / cock
+	"weapons/shotgn2.wav", // super shotgun blast
+	"weapons/guncock.wav", // shotgun fire
+	"weapons/sgun1.wav", // shotgun pump / rocket launch
 	"weapons/r_exp3.wav", // explosion
 	"weapons/ric1.wav",
 	"weapons/ric2.wav",
 	"weapons/ric3.wav",
+	"weapons/spike2.wav", // nailgun
+	"weapons/tink1.wav", // nails hitting wall
+	"weapons/grenade.wav", // grenade launcher
+	"weapons/bounce.wav",
+	"weapons/rocket1i.wav", // rocket launcher
+	"weapons/lstart.wav", // lightning gun
+	"weapons/lhit.wav",
+	"weapons/ax1.wav",
 	"weapons/pkup.wav", // weapon pickup
 	"weapons/lock4.wav",
-	"weapons/tink1.wav",
+	"misc/h2ohit1.wav",
 	"player/plyrjmp8.wav", // jump
 	"player/land.wav",
 	"player/land2.wav",

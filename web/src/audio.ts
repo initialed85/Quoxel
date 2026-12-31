@@ -7,16 +7,29 @@ export class AudioFx {
 	private enabled = true;
 	private samples = new Map<string, AudioBuffer>();
 	private sampleFiles: Record<string, string> = {
-		fire: "weapons_shotgn2",
-		pump: "weapons_sgun1",
-		blast: "weapons_r_exp3",
+		guncock: "weapons_guncock",
+		shotgn2: "weapons_shotgn2",
+		sgun1: "weapons_sgun1",
+		r_exp3: "weapons_r_exp3",
 		ric1: "weapons_ric1",
 		ric2: "weapons_ric2",
 		ric3: "weapons_ric3",
+		spike2: "weapons_spike2",
+		tink1: "weapons_tink1",
+		grenade: "weapons_grenade",
+		bounce: "weapons_bounce",
+		rocket1i: "weapons_rocket1i",
+		lstart: "weapons_lstart",
+		lhit: "weapons_lhit",
+		ax1: "weapons_ax1",
+		pickup: "weapons_pkup",
+		lock4: "weapons_lock4",
+		h2ohit1: "misc_h2ohit1",
 		jump: "player_plyrjmp8",
 		land: "player_land",
 		land2: "player_land2",
-		pickup: "weapons_pkup",
+		pain1: "player_pain1",
+		health1: "items_health1",
 	};
 
 	/** Load the extracted Quake WAVs (optional; synth SFX remain the fallback). */
@@ -37,6 +50,11 @@ export class AudioFx {
 				}
 			}),
 		);
+	}
+
+	/** Play a loaded Quake WAV sample; returns false if not loaded (caller can fall back to synth). */
+	playSample(key: string, volume: number, rate = 1, delay = 0): boolean {
+		return this.sample(key, volume, rate, delay);
 	}
 
 	private sample(key: string, volume: number, rate = 1, delay = 0): boolean {

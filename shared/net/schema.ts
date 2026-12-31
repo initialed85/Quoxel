@@ -13,6 +13,7 @@ export const PlayerStateSchema = schema(
 		moving: t.boolean(),
 		onGround: t.boolean(),
 		fireSeq: t.number(),
+		weapon: t.number(),
 	},
 	"PlayerState",
 );
@@ -27,38 +28,52 @@ export const RoomStateSchema = schema(
 );
 export type RoomState = InstanceType<typeof RoomStateSchema>;
 
-/** Client -> server fire request. Client predicts the muzzle for feel. */
+/**
+ * Client -> server shot request. `weapon` indexes shared/weapons.ts WEAPONS.
+ * `rays` is flat [dx,dy,dz, ...] (unit-ish directions): one ray per hitscan
+ * pellet, one for lightning, one for a projectile launch.
+ */
 export interface FireMessage {
+	weapon: number;
 	ox: number;
 	oy: number;
 	oz: number;
-	dx: number;
-	dy: number;
-	dz: number;
+	rays: number[];
 }
 
-/** Server -> clients crater result. */
-export interface EditMessage {
-	shooter: string;
-	// hit face centre in world units (tracer end)
+export const EDIT_KIND_HITSCAN = 0;
+export const EDIT_KIND_EXPLOSION = 1;
+export const EDIT_KIND_LIGHTNING = 2;
+
+export interface EditHit {
 	hx: number;
 	hy: number;
 	hz: number;
-	// face normal for the spark puff orientation
 	nx: number;
 	ny: number;
 	nz: number;
-	// second tracer/muzzle origin so remote clients can draw the shot
+}
+
+/** Server -> clients: the authoritative result of a shot / projectile impact. */
+export interface EditMessage {
+	shooter: string;
+	weapon: number;
+	kind: 0 | 1 | 2;
 	ox: number;
 	oy: number;
 	oz: number;
-	// flat [x,y,z,type, ...] removed voxels
+	hits: EditHit[];
+	/** flat [x, y, z, type, ...] removed voxels */
 	edits: number[];
+	/** projectile id when this edit was caused by a projectile impact */
+	projId?: string;
 }
 
-/** Server -> clients: a player fired (for muzzle flash/sound only). */
+/** Server -> clients: a projectile was launched (render it locally). */
 export interface ShotMessage {
 	shooter: string;
+	weapon: number;
+	id: string;
 	ox: number;
 	oy: number;
 	oz: number;

@@ -1,12 +1,20 @@
 import * as THREE from "three";
-import { PLAYER_EYE_HEIGHT, PLAYER_EYE_HEIGHT_DUCK, SPAWN_POINT, VOXEL_SIZE } from "../../shared/constants";
+import { PLAYER_EYE_HEIGHT, PLAYER_EYE_HEIGHT_DUCK, SPAWN_POINT } from "../../shared/constants";
 import { createPlayerState, stepPlayer, type PlayerInput, type PlayerMoveState } from "../../shared/player/movement";
-import { carveRadiusForVoxelSize, carveSphere, craterCentreWorld, decodeRemoved } from "../../shared/voxel/carve";
+import { carveRadiusForVoxelSize, carveSphere, craterCentreWorld, decodeRemoved, type RemovedVoxel } from "../../shared/voxel/carve";
 import { raycastVoxel } from "../../shared/voxel/raycast";
 import { generateRoom, type VoxelWorld } from "../../shared/voxel/world";
 import type { Q1MapMeta } from "../../shared/q1/format";
 import { loadQ1Pack } from "../../shared/q1/load";
-import type { EditMessage } from "../../shared/net/schema";
+import {
+	EDIT_KIND_EXPLOSION,
+	EDIT_KIND_HITSCAN,
+	EDIT_KIND_LIGHTNING,
+	type EditHit,
+	type EditMessage,
+	type ShotMessage,
+} from "../../shared/net/schema";
+import { WEAPONS, radiusVoxelsFor, type WeaponDef } from "../../shared/weapons";
 import { AudioFx } from "./audio";
 import { Engine } from "./engine";
 import { Fx } from "./fx";
@@ -14,17 +22,18 @@ import { meshChunk } from "./mesher";
 import { Net } from "./net";
 import { RemotePlayers } from "./remotePlayers";
 import { createAtlasTexture, createMuzzleTexture, createParticleTexture } from "./textures";
-import { Weapon } from "./weapon";
 import { WorldView } from "./worldView";
 import { createArrayMaterial } from "./q1/material";
 import { meshChunkQ1, type Q1MeshConfig } from "./q1/q1Mesher";
 import { ItemEntities } from "./q1/items";
 import { parseMdl } from "./q1/mdl";
+import { WeaponView } from "./q1/viewmodel";
+import { ProjectileView } from "./q1/projectiles";
 
-const FIRE_INTERVAL_MS = 160;
 const SENSITIVITY = 0.0022;
 const FIXED_STEP = 1 / 120;
 const Q1_BASE = "/q1";
+const RELOAD_MS = 1150;
 
 // ---------- DOM ----------
 const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -37,14 +46,15 @@ const netDot = document.getElementById("net-dot") as HTMLSpanElement;
 const netStatusEl = document.getElementById("net-status") as HTMLSpanElement;
 const netPlayersEl = document.getElementById("net-players") as HTMLSpanElement;
 const ammoEl = document.getElementById("ammo-count") as HTMLDivElement;
+const weaponNameEl = document.getElementById("weapon-name") as HTMLDivElement;
+const weaponsEl = document.getElementById("weapons") as HTMLDivElement;
 const overlayStatus = document.getElementById("overlay-status") as HTMLSpanElement;
 
 // ---------- engine / shared bits ----------
 const engine = new Engine(canvas);
 const particleTex = createParticleTexture();
 const muzzleTex = createMuzzleTexture();
-const fx = new Fx(engine.scene, particleTex);
-const weapon = new Weapon(engine.camera, muzzleTex);
+const fx = new Fx(engine.scene, particleTex, muzzleTex);
 const audio = new AudioFx();
 const remote = new RemotePlayers(engine.scene, muzzleTex);
 const net = new Net();
@@ -52,6 +62,8 @@ const net = new Net();
 // ---------- state filled by boot() ----------
 let world: VoxelWorld;
 let view: WorldView;
+let weaponView!: WeaponView;
+let projectiles!: ProjectileView;
 let items: ItemEntities | null = null;
 let mapName = "e1m1";
 let mapMeta: Q1MapMeta | null = null;
@@ -63,9 +75,11 @@ const keys = new Set<string>();
 let firing = false;
 let started = false;
 let paused = false;
+let currentWeapon = 0;
+let lastWeapon = 0;
 let lastShotAt = -1e9;
-let ammo = 30;
-let reloadTimer = 0;
+const ammo: number[] = WEAPONS.map((w) => w.ammoMax);
+const reloadUntil: number[] = WEAPONS.map(() => 0);
 let lookDx = 0;
 let lookDy = 0;
 let eyeHeight = PLAYER_EYE_HEIGHT;
@@ -76,6 +90,40 @@ let stepTimer = 0;
 let moveSendTimer = 0;
 let crosshairResetTimer = 0;
 let hitMarkerTimer = 0;
+
+// ---------- HUD helpers ----------
+function buildWeaponStrip(): void {
+	weaponsEl.innerHTML = "";
+	WEAPONS.forEach((w, i) => {
+		const el = document.createElement("div");
+		el.className = "wslot";
+		el.dataset.i = String(i);
+		el.innerHTML = `<b>${w.slot}</b>${w.short}`;
+		weaponsEl.appendChild(el);
+	});
+}
+
+function refreshWeaponHud(now: number): void {
+	const def = WEAPONS[currentWeapon];
+	weaponNameEl.textContent = def.name;
+	const reloading = ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
+	ammoEl.textContent = reloading ? "··" : `${ammo[currentWeapon]}`;
+	ammoEl.classList.toggle("low", reloading || ammo[currentWeapon] <= 6);
+	const slots = weaponsEl.children;
+	for (let i = 0; i < slots.length; i++) slots[i].classList.toggle("active", i === currentWeapon);
+}
+
+function selectWeapon(index: number): void {
+	const next = Math.max(0, Math.min(WEAPONS.length - 1, index));
+	if (next === currentWeapon) return;
+	lastWeapon = currentWeapon;
+	currentWeapon = next;
+	weaponView.setWeapon(currentWeapon);
+	// brief switch delay so you don't insta-fire the new gun on the same click
+	lastShotAt = performance.now() - WEAPONS[currentWeapon].cooldownMs + 220;
+	audio.playSample("lock4", 0.3, 1.35);
+	refreshWeaponHud(performance.now());
+}
 
 // ---------- input ----------
 function setOverlayVisible(visible: boolean): void {
@@ -88,6 +136,7 @@ function beginPlay(): void {
 	started = true;
 	paused = false;
 	setOverlayVisible(false);
+	refreshWeaponHud(performance.now());
 	try {
 		const maybePromise = canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
 		maybePromise?.catch?.(() => {});
@@ -135,6 +184,15 @@ function bindInput(): void {
 		if (e.button === 0) firing = false;
 	});
 	document.addEventListener("contextmenu", (e) => e.preventDefault());
+	document.addEventListener(
+		"wheel",
+		(e) => {
+			if (document.pointerLockElement !== canvas || paused) return;
+			const dir = e.deltaY > 0 ? 1 : WEAPONS.length - 1;
+			selectWeapon((currentWeapon + dir) % WEAPONS.length);
+		},
+		{ passive: true },
+	);
 
 	window.addEventListener("keydown", (e) => {
 		if (e.code === "KeyM") {
@@ -143,6 +201,19 @@ function bindInput(): void {
 			return;
 		}
 		if (!started || paused) return;
+		if (e.code.startsWith("Digit")) {
+			const n = Number(e.code.slice(5));
+			if (n >= 1 && n <= WEAPONS.length) {
+				selectWeapon(n - 1);
+				e.preventDefault();
+				return;
+			}
+		}
+		if (e.code === "KeyQ") {
+			selectWeapon(lastWeapon);
+			e.preventDefault();
+			return;
+		}
 		keys.add(e.code);
 		if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) e.preventDefault();
 	});
@@ -175,50 +246,200 @@ function pulseCrosshair(fired: boolean, hit: boolean): void {
 	}
 }
 
-function localShoot(origin: THREE.Vector3, dir: THREE.Vector3, muzzle: THREE.Vector3): void {
-	const hit = raycastVoxel(world, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, 4096);
-	if (!hit) {
-		fx.addTracer(muzzle, origin.clone().addScaledVector(dir, 1024));
-		return;
-	}
-	const hx = origin.x + dir.x * hit.t;
-	const hy = origin.y + dir.y * hit.t;
-	const hz = origin.z + dir.z * hit.t;
-	const centre = craterCentreWorld(world, hit, carveRadius);
-	const removed = carveSphere(world, centre[0], centre[1], centre[2], carveRadius);
-	view.rebuildForEdits(removed);
-
-	const normal = { x: hit.nx, y: hit.ny, z: hit.nz };
-	fx.spawnDebris(removed, dir, hx, hy, hz);
-	fx.spawnSparks(hx + hit.nx * 2, hy + hit.ny * 2, hz + hit.nz * 2, normal, Math.min(34, 12 + removed.length), [1.0, 0.72, 0.36], 300, 0.42);
-	fx.spawnSparks(hx, hy, hz, normal, 12, [0.5, 0.46, 0.4], 120, 0.95);
-	fx.flashImpact(hx, hy, hz, 750);
-	fx.addTracer(muzzle, new THREE.Vector3(hx, hy, hz));
-	audio.blast(0.9);
-	audio.impact(0.8);
-	engine.addShake(0.22);
-	engine.flash(0.035, 0.026, 0.014, 14);
-	pulseCrosshair(false, removed.length > 0);
-	ammo--;
-	if (ammo <= 0) reloadTimer = 1.15;
+/** Random direction inside a cone of half-angle `cone` around `fwd`. */
+function spreadDirection(fwd: THREE.Vector3, cone: number): THREE.Vector3 {
+	if (cone <= 0) return fwd.clone();
+	const up = Math.abs(fwd.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+	const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
+	const upv = new THREE.Vector3().crossVectors(right, fwd).normalize();
+	const r = Math.sqrt(Math.random()) * Math.tan(cone);
+	const a = Math.random() * Math.PI * 2;
+	return fwd
+		.clone()
+		.addScaledVector(right, Math.cos(a) * r)
+		.addScaledVector(upv, Math.sin(a) * r)
+		.normalize();
 }
 
 function doShoot(): void {
+	const def = WEAPONS[currentWeapon];
 	const origin = currentEye();
-	const dir = currentForward();
-	const muzzle = weapon.getMuzzleWorld(new THREE.Vector3());
+	const forward = currentForward();
 
-	weapon.fire();
-	audio.fire(1);
-	engine.addShake(0.3);
-	engine.flash(0.07, 0.05, 0.028, 16);
-	viewKick += 0.03;
-	ammo--;
-	if (ammo <= 0) reloadTimer = 1.15;
+	weaponView.fire();
+	// sound: Quake WAV if available, else synth fallback
+	if (!audio.playSample(def.fireSound, def.fireVolume, 0.95 + Math.random() * 0.1)) {
+		if (def.kind === "hitscan" || def.kind === "lightning") audio.fire(def.fireVolume);
+	}
+	if (def.pumpSound) audio.playSample(def.pumpSound.key, def.pumpSound.volume, 1, def.pumpSound.delay);
+	engine.addShake(def.shake);
+	engine.flash(def.flash * 1.35, def.flash * 0.95, def.flash * 0.55, 16);
+	viewKick += def.recoil * 0.022;
 	pulseCrosshair(true, false);
 
-	const sent = net.sendFire({ ox: origin.x, oy: origin.y, oz: origin.z, dx: dir.x, dy: dir.y, dz: dir.z });
-	if (!sent) localShoot(origin, dir, muzzle);
+	ammo[currentWeapon]--;
+	if (ammo[currentWeapon] <= 0) reloadUntil[currentWeapon] = performance.now() + RELOAD_MS;
+
+	const rays: number[] = [];
+	const count = def.kind === "hitscan" ? def.pellets : 1;
+	for (let i = 0; i < count; i++) {
+		const d = def.spread > 0 ? spreadDirection(forward, def.spread) : forward;
+		rays.push(d.x, d.y, d.z);
+	}
+
+	const sent = net.sendFire({ weapon: currentWeapon, ox: origin.x, oy: origin.y, oz: origin.z, rays });
+	if (!sent) localFireFallback(def, origin, rays);
+}
+
+/** Offline fallback: apply the shot locally with the same visuals as a server edit. */
+function localFireFallback(def: WeaponDef, origin: THREE.Vector3, rays: number[]): void {
+	const removed: RemovedVoxel[] = [];
+	const hits: EditHit[] = [];
+	let kind: 0 | 1 | 2 = def.kind === "lightning" ? EDIT_KIND_LIGHTNING : EDIT_KIND_HITSCAN;
+	const radiusUnits = def.kind === "projectile" ? (def.projectile?.radiusUnits ?? def.carveUnits) : def.carveUnits;
+	const radiusVoxels = radiusVoxelsFor(radiusUnits, world.voxelSize);
+	const rayCount = def.kind === "hitscan" ? def.pellets : 1;
+	for (let i = 0; i < rayCount; i++) {
+		const dx = rays[i * 3];
+		const dy = rays[i * 3 + 1];
+		const dz = rays[i * 3 + 2];
+		const hit = raycastVoxel(world, origin.x, origin.y, origin.z, dx, dy, dz, 4096);
+		if (hit) {
+			const hx = origin.x + dx * hit.t;
+			const hy = origin.y + dy * hit.t;
+			const hz = origin.z + dz * hit.t;
+			const centre = craterCentreWorld(world, hit, radiusVoxels);
+			carveSphere(world, centre[0], centre[1], centre[2], radiusVoxels, removed);
+			hits.push({ hx, hy, hz, nx: hit.nx, ny: hit.ny, nz: hit.nz });
+		} else {
+			hits.push({ hx: origin.x + dx * 4096, hy: origin.y + dy * 4096, hz: origin.z + dz * 4096, nx: 0, ny: 0, nz: 0 });
+		}
+	}
+	if (def.kind === "projectile" && def.projectile?.explosion && hits.length > 0) kind = EDIT_KIND_EXPLOSION;
+	applyEditMessage({
+		shooter: net.mySessionId || "local",
+		weapon: WEAPONS.indexOf(def),
+		kind,
+		ox: origin.x,
+		oy: origin.y,
+		oz: origin.z,
+		hits,
+		edits: removed.flatMap((v) => [v.x, v.y, v.z, v.type]),
+	});
+}
+
+function applyEditMessage(msg: EditMessage): void {
+	const def = WEAPONS[msg.weapon] ?? WEAPONS[0];
+	const removed = decodeRemoved(msg.edits);
+	const isMe = msg.shooter === net.mySessionId;
+	const origin = new THREE.Vector3(msg.ox, msg.oy, msg.oz);
+	const muzzle = new THREE.Vector3();
+	if (isMe) {
+		weaponView.getMuzzleWorld(muzzle);
+	} else {
+		const rm = remote.getMuzzleWorld(msg.shooter, muzzle);
+		if (!rm) muzzle.copy(origin);
+	}
+
+	if (msg.projId) projectiles.remove(msg.projId);
+	if (removed.length > 0) view.applyAndRebuild(removed);
+
+	if (msg.kind === EDIT_KIND_EXPLOSION) {
+		const hit = msg.hits[0];
+		if (!hit) return;
+		const centre = new THREE.Vector3(hit.hx, hit.hy, hit.hz);
+		if (removed.length > 0) {
+			fx.spawnDebris(removed, new THREE.Vector3(0, 0.35, 0), hit.hx, hit.hy, hit.hz);
+			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: hit.nx, y: hit.ny + 0.5, z: hit.nz }, 55, [1.0, 0.62, 0.25], 520, 0.8);
+			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: 0, y: 1, z: 0 }, 26, [0.46, 0.43, 0.4], 280, 1.3);
+			fx.flashImpact(hit.hx, hit.hy, hit.hz, 2400);
+			fx.addFireball(hit.hx, hit.hy, hit.hz, def.projectile?.radiusUnits ?? 28, 0.3);
+		}
+		const dist = engine.camera.position.distanceTo(centre);
+		const atten = Math.max(0, 1 - dist / 2600);
+		if (isMe || atten > 0.02) {
+			audio.playSample("r_exp3", (isMe ? 1 : Math.pow(atten, 1.3)) * 0.95, 0.88 + Math.random() * 0.22);
+			engine.addShake(isMe ? 0.85 : Math.min(0.75, Math.pow(atten, 1.5) * 0.9));
+			const f = isMe ? 1 : Math.pow(atten, 2) * 0.5;
+			engine.flash(0.07 * f, 0.05 * f, 0.022 * f, 11);
+		}
+		if (isMe) pulseCrosshair(false, removed.length > 0);
+		return;
+	}
+
+	// hitscan pellets / nails / lightning tick
+	const isBeam = msg.kind === EDIT_KIND_LIGHTNING;
+	for (const hit of msg.hits) {
+		const hp = new THREE.Vector3(hit.hx, hit.hy, hit.hz);
+		if (isBeam) {
+			fx.addBeam(muzzle, hp, 0xa9d4ff, 0.95);
+		} else {
+			fx.addTracer(muzzle, hp, def.kind === "projectile" ? 0xffe0a0 : 0xffc070, 0.92, def.kind === "projectile" ? 0.5 : 0.65, 0.075);
+		}
+		if (removed.length > 0) {
+			fx.spawnSparks(
+				hit.hx + hit.nx * 2,
+				hit.hy + hit.ny * 2,
+				hit.hz + hit.nz * 2,
+				{ x: hit.nx, y: hit.ny, z: hit.nz },
+				msg.hits.length > 3 ? 5 : 12,
+				isBeam ? [0.62, 0.82, 1.0] : [1.0, 0.72, 0.36],
+				isBeam ? 320 : 260,
+				0.4,
+			);
+			if (def.kind === "projectile" || isBeam) fx.flashImpact(hit.hx, hit.hy, hit.hz, 380);
+		}
+	}
+	if (removed.length > 0 && msg.hits.length > 0) {
+		const first = msg.hits[0];
+		const dir = new THREE.Vector3(first.hx - origin.x, first.hy - origin.y, first.hz - origin.z);
+		if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+		dir.normalize();
+		fx.spawnDebris(removed, dir, first.hx, first.hy, first.hz);
+	}
+
+	if (isMe) {
+		if (removed.length > 0) {
+			pulseCrosshair(false, true);
+			if (def.kind === "hitscan") {
+				audio.impact(0.5);
+				engine.addShake(0.1);
+			}
+		}
+	} else {
+		const dist = engine.camera.position.distanceTo(origin);
+		const vol = Math.max(0, 1 - dist / 2600);
+		if (vol > 0.02) {
+			if (def.kind !== "projectile") audio.playSample(def.fireSound, Math.pow(vol, 1.4) * def.fireVolume);
+			remote.flashMuzzle(msg.shooter);
+			fx.flashMuzzle(muzzle.x, muzzle.y, muzzle.z, 420, Math.max(0.15, Math.pow(vol, 1.4)));
+		}
+	}
+}
+
+function handleShot(msg: ShotMessage): void {
+	projectiles.spawn(
+		msg.id,
+		msg.weapon,
+		msg.ox + msg.dx * 10,
+		msg.oy + msg.dy * 10,
+		msg.oz + msg.dz * 10,
+		msg.dx,
+		msg.dy,
+		msg.dz,
+	);
+	const isMe = msg.shooter === net.mySessionId;
+	if (isMe) return;
+	const def = WEAPONS[msg.weapon];
+	const origin = new THREE.Vector3(msg.ox, msg.oy, msg.oz);
+	const dist = engine.camera.position.distanceTo(origin);
+	const vol = Math.max(0, 1 - dist / 2600);
+	if (vol > 0.02 && def) {
+		audio.playSample(def.fireSound, Math.pow(vol, 1.4) * def.fireVolume);
+		remote.flashMuzzle(msg.shooter);
+		const muzzle = remote.getMuzzleWorld(msg.shooter, new THREE.Vector3()) ?? origin;
+		fx.flashMuzzle(muzzle.x, muzzle.y, muzzle.z, 420, Math.max(0.15, Math.pow(vol, 1.4)));
+	}
 }
 
 // ---------- network ----------
@@ -240,58 +461,8 @@ function bindNet(): void {
 		remote.sync(state.players as unknown as { forEach: (cb: (value: never, key: string) => void) => void }, net.mySessionId);
 	};
 
-	net.onEdit = (msg: EditMessage) => {
-		const removed = decodeRemoved(msg.edits);
-		const isMe = msg.shooter === net.mySessionId;
-		const origin = new THREE.Vector3(msg.ox, msg.oy, msg.oz);
-		const hit = new THREE.Vector3(msg.hx, msg.hy, msg.hz);
-		const dir = hit.clone().sub(origin);
-		if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
-		dir.normalize();
-
-		const muzzle = new THREE.Vector3();
-		if (isMe) {
-			weapon.getMuzzleWorld(muzzle);
-		} else {
-			const remoteMuzzle = remote.getMuzzleWorld(msg.shooter, muzzle);
-			if (!remoteMuzzle) muzzle.copy(origin);
-			remote.flashMuzzle(msg.shooter);
-		}
-
-		if (removed.length > 0) {
-			view.applyAndRebuild(removed);
-			fx.spawnDebris(removed, dir, hit.x, hit.y, hit.z);
-			fx.spawnSparks(
-				hit.x + msg.nx * 2,
-				hit.y + msg.ny * 2,
-				hit.z + msg.nz * 2,
-				{ x: msg.nx, y: msg.ny, z: msg.nz },
-				Math.min(34, 12 + removed.length),
-				[1.0, 0.72, 0.36],
-				300,
-				0.42,
-			);
-			fx.spawnSparks(hit.x, hit.y, hit.z, { x: msg.nx, y: msg.ny, z: msg.nz }, 12, [0.5, 0.46, 0.4], 120, 0.95);
-			fx.flashImpact(hit.x, hit.y, hit.z, 750);
-		}
-		fx.addTracer(muzzle, hit);
-
-		if (isMe) {
-			if (removed.length > 0) {
-				audio.blast(0.9);
-				audio.impact(0.8);
-				engine.addShake(0.22);
-				engine.flash(0.035, 0.026, 0.014, 14);
-				pulseCrosshair(false, true);
-			}
-		} else {
-			const dist = engine.camera.position.distanceTo(origin);
-			const vol = Math.pow(Math.max(0, 1 - dist / 2400), 1.6);
-			audio.fire(vol * 0.85);
-			if (removed.length > 0) audio.blast(vol * 0.8);
-			fx.flashMuzzle(muzzle.x, muzzle.y, muzzle.z, 480, Math.max(0.15, vol));
-		}
-	};
+	net.onEdit = (msg: EditMessage) => applyEditMessage(msg);
+	net.onShot = (msg: ShotMessage) => handleShot(msg);
 }
 
 // ---------- map loading ----------
@@ -337,12 +508,7 @@ async function buildQ1(name: string): Promise<void> {
 	const cfg: Q1MeshConfig = { texW, texH, light, lightBoost: 3.8 };
 
 	const material = createArrayMaterial(pack.atlas, { anisotropy: engine.renderer.capabilities.getMaxAnisotropy() });
-	view = new WorldView(
-		world,
-		() => material,
-		(w, cx, cy, cz) => meshChunkQ1(w, cfg, cx, cy, cz),
-		{ lazyRadiusChunks: 3 },
-	);
+	view = new WorldView(world, () => material, (w, cx, cy, cz) => meshChunkQ1(w, cfg, cx, cy, cz), { lazyRadiusChunks: 3 });
 	engine.scene.add(view.group);
 	engine.setWorldLightMode("unlit");
 	engine.scene.fog = new THREE.FogExp2(0x0b0f16, 0.00085);
@@ -353,18 +519,13 @@ async function buildQ1(name: string): Promise<void> {
 	const sums = new Float64Array(layerCount * 3);
 	const size = pack.atlas.size;
 	const data = pack.atlas.data;
-	for (let i = 0; i < size * size; i++) {
-		const r = data[i * 4];
-		const g = data[i * 4 + 1];
-		const b = data[i * 4 + 2];
-		for (let l = 0; l < layerCount; l++) {
-			const o = (l * size * size + i) * 4;
+	for (let l = 0; l < layerCount; l++) {
+		const base = l * size * size * 4;
+		for (let i = 0; i < size * size; i++) {
+			const o = base + i * 4;
 			sums[l * 3] += data[o];
 			sums[l * 3 + 1] += data[o + 1];
 			sums[l * 3 + 2] += data[o + 2];
-			void r;
-			void g;
-			void b;
 		}
 	}
 	const n = size * size;
@@ -445,17 +606,16 @@ function frame(now: number): void {
 			stepTimer = 0;
 		}
 
-		// firing cadence
-		if (firing && now - lastShotAt >= FIRE_INTERVAL_MS && reloadTimer <= 0) {
+		// weapon cadence / reload
+		const def = WEAPONS[currentWeapon];
+		const reloading = ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
+		if (ammo[currentWeapon] <= 0 && now >= reloadUntil[currentWeapon]) {
+			ammo[currentWeapon] = def.ammoMax;
+			reloadUntil[currentWeapon] = 0;
+		}
+		if (firing && !reloading && now - lastShotAt >= def.cooldownMs) {
 			lastShotAt = now;
 			doShoot();
-		}
-		if (reloadTimer > 0) {
-			reloadTimer -= dt;
-			if (reloadTimer <= 0) {
-				ammo = 30;
-				reloadTimer = 0;
-			}
 		}
 
 		// network state send
@@ -471,11 +631,12 @@ function frame(now: number): void {
 				duck: player.duck,
 				moving: player.onGround && player.horizontalSpeed > 25,
 				onGround: player.onGround,
+				weapon: currentWeapon,
 			});
 		}
 
 		// viewmodel pose
-		weapon.update(dt, {
+		weaponView.update(dt, {
 			speed: player.horizontalSpeed,
 			onGround: player.onGround,
 			lookDx,
@@ -501,6 +662,7 @@ function frame(now: number): void {
 
 		if (isLazyWorld) view.setFocus(player.x, player.y, player.z);
 		fx.update(dt, world);
+		projectiles.update(dt, world);
 		remote.update(dt);
 		items?.update(elapsed, engine.camera.position);
 
@@ -522,13 +684,7 @@ function frame(now: number): void {
 			if (net.status === "connected") {
 				netStatusEl.textContent = net.latencyMs ? `online ${Math.round(net.latencyMs)}ms` : "online";
 			}
-			if (reloadTimer > 0) {
-				ammoEl.textContent = "··";
-				ammoEl.classList.add("low");
-			} else {
-				ammoEl.textContent = `${ammo}`;
-				ammoEl.classList.toggle("low", ammo <= 6);
-			}
+			refreshWeaponHud(now);
 		}
 	} else if (!started) {
 		engine.camera.position.set(player.x, player.y + eyeHeight, player.z);
@@ -545,11 +701,28 @@ function frame(now: number): void {
 async function boot(): Promise<void> {
 	bindInput();
 	bindNet();
+	buildWeaponStrip();
 
 	const params = new URLSearchParams(location.search);
 	const wantArena = params.get("map") === "arena";
 	setOverlayVisible(true);
 	overlayStatus.textContent = "loading map…";
+
+	// weapons + projectile visuals load from the q1 asset dir regardless of map
+	try {
+		weaponView = await WeaponView.load(engine.camera, muzzleTex, fetchBytes);
+	} catch (err) {
+		console.warn("[boot] failed to load view models, using fallback gun", err);
+		weaponView = new WeaponView(engine.camera, [], muzzleTex);
+	}
+	try {
+		projectiles = await ProjectileView.load(engine.scene, fetchBytes);
+	} catch (err) {
+		console.warn("[boot] failed to load projectile models", err);
+		projectiles = new ProjectileView();
+		engine.scene.add(projectiles.group);
+	}
+	weaponView.setWeapon(currentWeapon);
 
 	try {
 		if (wantArena) {
@@ -566,6 +739,7 @@ async function boot(): Promise<void> {
 	engine.camera.position.set(player.x, player.y + eyeHeight, player.z);
 	engine.camera.rotation.set(0, player.yaw, 0);
 	overlayStatus.textContent = "connecting to arena…";
+	refreshWeaponHud(performance.now());
 
 	const name =
 		params.get("name") || localStorage.getItem("quoxel-name") || `ranger-${Math.floor(Math.random() * 900 + 100)}`;
@@ -581,17 +755,20 @@ async function boot(): Promise<void> {
 		world,
 		view,
 		fx,
-		weapon,
 		net,
 		player,
 		items,
 		audio,
+		weaponView,
+		projectiles,
 		meta: mapMeta,
 		start: () => beginPlay(),
 		shoot: () => {
 			if (!started) beginPlay();
+			lastShotAt = performance.now();
 			doShoot();
 		},
+		selectWeapon: (i: number) => selectWeapon(i),
 		look: (yaw: number, pitch = 0) => {
 			player.yaw = yaw;
 			player.pitch = pitch;
@@ -605,6 +782,10 @@ async function boot(): Promise<void> {
 		setKey: (code: string, down: boolean) => {
 			if (down) keys.add(code);
 			else keys.delete(code);
+		},
+		setFiring: (on: boolean) => {
+			firing = on;
+			if (on) audio.init();
 		},
 		voxelAt: (x: number, y: number, z: number) => world.get(x, y, z),
 		stats: () => ({
@@ -624,6 +805,10 @@ async function boot(): Promise<void> {
 			voxelSize: world.voxelSize,
 			items: items ? mapMeta?.items.length ?? 0 : 0,
 			samples: audio.loadedSamples,
+			weapon: currentWeapon,
+			weaponId: WEAPONS[currentWeapon].id,
+			ammo: ammo[currentWeapon],
+			projectiles: projectiles.count,
 		}),
 	};
 	requestAnimationFrame(frame);
