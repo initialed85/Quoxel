@@ -30,7 +30,7 @@ Open a second browser/tab to see another Ranger in the map.
 | `Space` | jump |
 | `Shift` / `C` | duck |
 | LMB | fire current weapon |
-| `1`-`7` / wheel | select weapon (SG, SSG, NG, SNG, GL, RL, LG) |
+| `1`-`8` / wheel | select weapon (AXE, SG, SSG, NG, SNG, GL, RL, LG) |
 | `Q` | last weapon |
 | `M` | mute SFX |
 | `Esc` | release mouse / pause |
@@ -43,7 +43,8 @@ Open a second browser/tab to see another Ranger in the map.
   (plane + polygon lookup), a 32-unit coarse light volume sampled from the BSP lightmaps,
   entities/items/spawns, a 68-layer 128×128 RGBA texture array and RLE-compressed grid
   (`public/q1/`, ~6MB). Rendering: WebGL2 `sampler2DArray` material with world-aligned
-  UVs, vertex-coloured lightmap × AO, lazy chunk streaming around the player.
+  UVs, vertex-coloured (desaturated) lightmap × AO, sky faces rendered as a bright blue
+  sky-with-clouds layer, lazy chunk streaming around the player.
   Item pickups (shotgun, nailgun, armor, artifacts…) are rendered from their real
   `.mdl` models, and remote players use the real `player.mdl` Ranger with stand/run frames.
 - **Arena (phase 1)** — the 512×512×172 unit test room: 128×64×128 grid of 4-unit voxels
@@ -55,9 +56,11 @@ Open a second browser/tab to see another Ranger in the map.
 - **Destruction** — server-authoritative hitscan DDA raycast → deterministic jittered
   sphere carve → removed voxel list broadcast to all clients → chunk remesh + instanced
   debris cubes + sparks/dust + tracers. Only chunks touching the edit are rebuilt.
-- **All 7 Quake weapons** (`shared/weapons.ts`) with real first-person view models
-  (`v_shot`, `v_shot2`, `v_nail`, `v_nail2`, `v_rock`, `v_rock2`, `v_light` MDLs, frame fire
-  animations, bob/sway/recoil/muzzle flash) and distinct voxel impacts:
+- **All 8 Quake weapons** (`shared/weapons.ts`) with real first-person view models
+  (`v_axe`, `v_shot`, `v_shot2`, `v_nail`, `v_nail2`, `v_rock`, `v_rock2`, `v_light` MDLs,
+  frame fire animations, bob/sway/recoil/muzzle flash) and distinct voxel impacts:
+  - **Axe** (slot 1, infinite ammo) — melee swing (86u reach), chops a chunk out of
+    whatever is in front of you.
   - **Shotgun / Super Shotgun** — 6 / 14 pellet spread hitscan, each pellet chips its own
     small crater (ragged shotgun blasts in walls).
   - **Nailgun / Super Nailgun** — fast server-simulated nail projectiles (10/18 per sec)

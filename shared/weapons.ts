@@ -35,6 +35,10 @@ export interface WeaponDef {
 	recoil: number; // viewmodel kick impulse
 	shake: number;
 	flash: number; // screen flash strength
+	/** melee range in world units (hitscan kinds only; default unlimited) */
+	range?: number;
+	/** optional extra sound played when the shot actually hits something */
+	hitSound?: string;
 	/** audio sample key (see AudioFx.sampleFiles) */
 	fireSound: string;
 	/** optional delayed secondary sound (e.g. shotgun pump) */
@@ -45,10 +49,31 @@ export interface WeaponDef {
 
 export const WEAPONS: WeaponDef[] = [
 	{
+		id: "axe",
+		name: "AXE",
+		short: "AXE",
+		slot: 1,
+		viewMdl: "v_axe.mdl",
+		kind: "hitscan",
+		cooldownMs: 640,
+		ammoMax: 0, // melee: infinite
+		pellets: 1,
+		spread: 0,
+		carveUnits: 12,
+		range: 86,
+		recoil: 1.15,
+		shake: 0.22,
+		flash: 0.008,
+		fireSound: "ax1",
+		fireVolume: 0.6,
+		impactSound: "tink",
+		hitSound: "axhit1",
+	},
+	{
 		id: "shotgun",
 		name: "SHOTGUN",
 		short: "SG",
-		slot: 1,
+		slot: 2,
 		viewMdl: "v_shot.mdl",
 		kind: "hitscan",
 		cooldownMs: 520,
@@ -68,7 +93,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "supershotgun",
 		name: "SUPER SHOTGUN",
 		short: "SSG",
-		slot: 2,
+		slot: 3,
 		viewMdl: "v_shot2.mdl",
 		kind: "hitscan",
 		cooldownMs: 820,
@@ -88,7 +113,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "nailgun",
 		name: "NAILGUN",
 		short: "NG",
-		slot: 3,
+		slot: 4,
 		viewMdl: "v_nail.mdl",
 		kind: "projectile",
 		cooldownMs: 110,
@@ -108,7 +133,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "supernailgun",
 		name: "SUPER NAILGUN",
 		short: "SNG",
-		slot: 4,
+		slot: 5,
 		viewMdl: "v_nail2.mdl",
 		kind: "projectile",
 		cooldownMs: 60,
@@ -128,7 +153,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "grenadelauncher",
 		name: "GRENADE LAUNCHER",
 		short: "GL",
-		slot: 5,
+		slot: 6,
 		viewMdl: "v_rock.mdl",
 		kind: "projectile",
 		cooldownMs: 850,
@@ -148,7 +173,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "rocketlauncher",
 		name: "ROCKET LAUNCHER",
 		short: "RL",
-		slot: 6,
+		slot: 7,
 		viewMdl: "v_rock2.mdl",
 		kind: "projectile",
 		cooldownMs: 820,
@@ -168,7 +193,7 @@ export const WEAPONS: WeaponDef[] = [
 		id: "lightning",
 		name: "LIGHTNING GUN",
 		short: "LG",
-		slot: 7,
+		slot: 8,
 		viewMdl: "v_light.mdl",
 		kind: "lightning",
 		cooldownMs: 55,

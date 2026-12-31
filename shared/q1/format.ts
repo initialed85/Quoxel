@@ -45,6 +45,8 @@ export interface Q1MapMeta {
 	lightCellVoxels: number;
 	entities: Q1Entity[];
 	items: Q1ItemEntity[];
+	/** texture layers that are Quake sky faces (rendered bright, unlit) */
+	skyLayers?: number[];
 	svgSource?: string;
 }
 

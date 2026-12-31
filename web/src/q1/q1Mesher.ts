@@ -84,6 +84,7 @@ export interface Q1MeshConfig {
 	texH: Float32Array;
 	light: Q1LightVolume;
 	lightBoost?: number;
+	skyLayers?: number[];
 }
 
 export interface Q1GeometryData extends GeometryData {
@@ -107,6 +108,13 @@ export function meshChunkQ1(world: VoxelWorld, cfg: Q1MeshConfig, cx: number, cy
 	const OZ = world.originZ;
 	const boost = cfg.lightBoost ?? LIGHT_BOOST;
 	const lightRgb: [number, number, number] = [0, 0, 0];
+	let skyFlag: Uint8Array | null = null;
+	if (cfg.skyLayers && cfg.skyLayers.length > 0) {
+		let maxL = 0;
+		for (const l of cfg.skyLayers) maxL = Math.max(maxL, l);
+		skyFlag = new Uint8Array(maxL + 1);
+		for (const l of cfg.skyLayers) skyFlag[l] = 1;
+	}
 
 	const x0 = cx * CHUNK_SIZE;
 	const y0 = cy * CHUNK_SIZE;
@@ -166,14 +174,18 @@ export function meshChunkQ1(world: VoxelWorld, cfg: Q1MeshConfig, cx: number, cy
 						);
 						const aoLevel = s1 && s2 ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (cc ? 1 : 0));
 						ao.push(aoLevel);
-						const aoFactor = 0.62 + 0.38 * AO_SHADE[aoLevel];
-
-						// baked light sampled just off the surface on the air side
-						sampleLight(cfg.light, world, px + nx * 1.5, py + ny * 1.5, pz + nz * 1.5, lightRgb);
-						const r = Math.max(MIN_LIGHT, lightRgb[0] * boost) * aoFactor;
-						const g = Math.max(MIN_LIGHT, lightRgb[1] * boost) * aoFactor;
-						const b = Math.max(MIN_LIGHT, lightRgb[2] * boost) * aoFactor;
-						data.colors.push(Math.min(2.6, r), Math.min(2.6, g), Math.min(2.6, b));
+						if (skyFlag && skyFlag[layer]) {
+							// sky: always bright, ignore the map's baked light volume (no black blotches)
+							data.colors.push(1.05, 1.1, 1.22);
+						} else {
+							const aoFactor = 0.62 + 0.38 * AO_SHADE[aoLevel];
+							// baked light sampled just off the surface on the air side
+							sampleLight(cfg.light, world, px + nx * 1.5, py + ny * 1.5, pz + nz * 1.5, lightRgb);
+							const r = Math.max(MIN_LIGHT, lightRgb[0] * boost) * aoFactor;
+							const g = Math.max(MIN_LIGHT, lightRgb[1] * boost) * aoFactor;
+							const b = Math.max(MIN_LIGHT, lightRgb[2] * boost) * aoFactor;
+							data.colors.push(Math.min(2.6, r), Math.min(2.6, g), Math.min(2.6, b));
+						}
 					}
 
 					const flip = ao[0] + ao[2] > ao[1] + ao[3];

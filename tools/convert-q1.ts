@@ -495,6 +495,10 @@ const lightData = new Uint8Array(lsx * lsy * lsz * 3);
 }
 
 // ---------- 5: atlas ----------
+const skyLayers: number[] = [];
+for (const meta of textureMetas) {
+	if (meta.name.startsWith("sky")) skyLayers.push(meta.layer);
+}
 const atlas = new Uint8Array(8 + textureMetas.length * LAYER_SIZE * LAYER_SIZE * 4);
 {
 	const dv = new DataView(atlas.buffer);
@@ -503,15 +507,38 @@ const atlas = new Uint8Array(8 + textureMetas.length * LAYER_SIZE * LAYER_SIZE *
 	for (const meta of textureMetas) {
 		const mip = textureMip[meta.layer]!;
 		const base = 8 + meta.layer * LAYER_SIZE * LAYER_SIZE * 4;
+		const isSky = meta.name.startsWith("sky");
 		for (let py = 0; py < LAYER_SIZE; py++) {
 			const srcY = Math.min(mip.height - 1, Math.floor((py * mip.height) / LAYER_SIZE));
 			for (let px = 0; px < LAYER_SIZE; px++) {
 				const srcX = Math.min(mip.width - 1, Math.floor((px * mip.width) / LAYER_SIZE));
 				const pi = mip.mip0[srcY * mip.width + srcX] ?? 0;
+				let r = palette[pi * 3];
+				let g = palette[pi * 3 + 1];
+				let b = palette[pi * 3 + 2];
+				if (isSky) {
+					// Quake's sky texture is black with bright cloud shapes; compose it over a
+					// blue sky gradient so the voxel sky slabs read as sky rather than a dark slab
+					const v = py / (LAYER_SIZE - 1);
+					const skyR = 96 + v * 70;
+					const skyG = 142 + v * 62;
+					const skyB = 222 + v * 20;
+					const lum = (r + g + b) / 3 / 255;
+					if (lum < 0.06) {
+						r = skyR;
+						g = skyG;
+						b = skyB;
+					} else {
+						const cloud = Math.min(1, lum * 1.35);
+						r = skyR + (244 - skyR) * cloud;
+						g = skyG + (246 - skyG) * cloud;
+						b = skyB + (252 - skyB) * cloud;
+					}
+				}
 				const o = base + (py * LAYER_SIZE + px) * 4;
-				atlas[o] = palette[pi * 3];
-				atlas[o + 1] = palette[pi * 3 + 1];
-				atlas[o + 2] = palette[pi * 3 + 2];
+				atlas[o] = r;
+				atlas[o + 1] = g;
+				atlas[o + 2] = b;
 				atlas[o + 3] = 255;
 			}
 		}
@@ -623,6 +650,7 @@ const meta: Q1MapMeta = {
 	lightCellVoxels: LIGHT_CELL_VOXELS,
 	entities,
 	items,
+	skyLayers,
 };
 fs.writeFileSync(path.join(outDir, `${mapName}.json`), JSON.stringify(meta));
 fs.writeFileSync(path.join(outDir, `${mapName}.bin`), bin);
@@ -631,7 +659,7 @@ fs.writeFileSync(path.join(outDir, "palette.lmp"), palette);
 log(`wrote ${mapName}.json (${(JSON.stringify(meta).length / 1024).toFixed(0)}KB), ${mapName}.bin (${(bin.length / 1024 / 1024).toFixed(2)}MB, rle ${(rle.length / 1024 / 1024).toFixed(2)}MB), atlas.bin (${(atlas.length / 1024 / 1024).toFixed(2)}MB)`);
 
 // ---------- 8: copy MDLs + sounds ----------
-const VIEW_MODELS = ["v_shot.mdl", "v_shot2.mdl", "v_nail.mdl", "v_nail2.mdl", "v_rock.mdl", "v_rock2.mdl", "v_light.mdl"];
+const VIEW_MODELS = ["v_axe.mdl", "v_shot.mdl", "v_shot2.mdl", "v_nail.mdl", "v_nail2.mdl", "v_rock.mdl", "v_rock2.mdl", "v_light.mdl"];
 const PROJECTILE_MODELS = ["grenade.mdl", "missile.mdl"];
 const mdls = new Set<string>([
 	"progs/player.mdl",
@@ -668,6 +696,8 @@ const SOUNDS = [
 	"weapons/pkup.wav", // weapon pickup
 	"weapons/lock4.wav",
 	"misc/h2ohit1.wav",
+	"player/axhit1.wav",
+	"player/axhit2.wav",
 	"player/plyrjmp8.wav", // jump
 	"player/land.wav",
 	"player/land2.wav",

@@ -22,6 +22,8 @@ export class AudioFx {
 		lstart: "weapons_lstart",
 		lhit: "weapons_lhit",
 		ax1: "weapons_ax1",
+		axhit1: "player_axhit1",
+		axhit2: "player_axhit2",
 		pickup: "weapons_pkup",
 		lock4: "weapons_lock4",
 		h2ohit1: "misc_h2ohit1",

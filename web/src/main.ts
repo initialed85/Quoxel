@@ -106,9 +106,10 @@ function buildWeaponStrip(): void {
 function refreshWeaponHud(now: number): void {
 	const def = WEAPONS[currentWeapon];
 	weaponNameEl.textContent = def.name;
-	const reloading = ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
-	ammoEl.textContent = reloading ? "··" : `${ammo[currentWeapon]}`;
-	ammoEl.classList.toggle("low", reloading || ammo[currentWeapon] <= 6);
+	const infinite = def.ammoMax <= 0;
+	const reloading = !infinite && ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
+	ammoEl.textContent = infinite ? "∞" : reloading ? "··" : `${ammo[currentWeapon]}`;
+	ammoEl.classList.toggle("low", !infinite && (reloading || ammo[currentWeapon] <= 6));
 	const slots = weaponsEl.children;
 	for (let i = 0; i < slots.length; i++) slots[i].classList.toggle("active", i === currentWeapon);
 }
@@ -277,8 +278,10 @@ function doShoot(): void {
 	viewKick += def.recoil * 0.022;
 	pulseCrosshair(true, false);
 
-	ammo[currentWeapon]--;
-	if (ammo[currentWeapon] <= 0) reloadUntil[currentWeapon] = performance.now() + RELOAD_MS;
+	if (def.ammoMax > 0) {
+		ammo[currentWeapon]--;
+		if (ammo[currentWeapon] <= 0) reloadUntil[currentWeapon] = performance.now() + RELOAD_MS;
+	}
 
 	const rays: number[] = [];
 	const count = def.kind === "hitscan" ? def.pellets : 1;
@@ -303,7 +306,8 @@ function localFireFallback(def: WeaponDef, origin: THREE.Vector3, rays: number[]
 		const dx = rays[i * 3];
 		const dy = rays[i * 3 + 1];
 		const dz = rays[i * 3 + 2];
-		const hit = raycastVoxel(world, origin.x, origin.y, origin.z, dx, dy, dz, 4096);
+		const maxRange = def.range ?? 4096;
+		const hit = raycastVoxel(world, origin.x, origin.y, origin.z, dx, dy, dz, maxRange);
 		if (hit) {
 			const hx = origin.x + dx * hit.t;
 			const hy = origin.y + dy * hit.t;
@@ -312,7 +316,7 @@ function localFireFallback(def: WeaponDef, origin: THREE.Vector3, rays: number[]
 			carveSphere(world, centre[0], centre[1], centre[2], radiusVoxels, removed);
 			hits.push({ hx, hy, hz, nx: hit.nx, ny: hit.ny, nz: hit.nz });
 		} else {
-			hits.push({ hx: origin.x + dx * 4096, hy: origin.y + dy * 4096, hz: origin.z + dz * 4096, nx: 0, ny: 0, nz: 0 });
+			hits.push({ hx: origin.x + dx * maxRange, hy: origin.y + dy * maxRange, hz: origin.z + dz * maxRange, nx: 0, ny: 0, nz: 0 });
 		}
 	}
 	if (def.kind === "projectile" && def.projectile?.explosion && hits.length > 0) kind = EDIT_KIND_EXPLOSION;
@@ -401,10 +405,9 @@ function applyEditMessage(msg: EditMessage): void {
 	if (isMe) {
 		if (removed.length > 0) {
 			pulseCrosshair(false, true);
-			if (def.kind === "hitscan") {
-				audio.impact(0.5);
-				engine.addShake(0.1);
-			}
+			if (def.hitSound) audio.playSample(def.hitSound, 0.85, 0.95 + Math.random() * 0.15);
+			else if (def.kind === "hitscan") audio.impact(0.5);
+			if (def.kind === "hitscan") engine.addShake(0.1);
 		}
 	} else {
 		const dist = engine.camera.position.distanceTo(origin);
@@ -505,7 +508,7 @@ async function buildQ1(name: string): Promise<void> {
 		texW[t.layer] = t.w;
 		texH[t.layer] = t.h;
 	}
-	const cfg: Q1MeshConfig = { texW, texH, light, lightBoost: 3.8 };
+	const cfg: Q1MeshConfig = { texW, texH, light, lightBoost: 3.8, skyLayers: pack.meta.skyLayers ?? [] };
 
 	const material = createArrayMaterial(pack.atlas, { anisotropy: engine.renderer.capabilities.getMaxAnisotropy() });
 	view = new WorldView(world, () => material, (w, cx, cy, cz) => meshChunkQ1(w, cfg, cx, cy, cz), { lazyRadiusChunks: 3 });
@@ -608,8 +611,9 @@ function frame(now: number): void {
 
 		// weapon cadence / reload
 		const def = WEAPONS[currentWeapon];
-		const reloading = ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
-		if (ammo[currentWeapon] <= 0 && now >= reloadUntil[currentWeapon]) {
+		const infinite = def.ammoMax <= 0;
+		const reloading = infinite ? false : ammo[currentWeapon] <= 0 && now < reloadUntil[currentWeapon];
+		if (!infinite && ammo[currentWeapon] <= 0 && now >= reloadUntil[currentWeapon]) {
 			ammo[currentWeapon] = def.ammoMax;
 			reloadUntil[currentWeapon] = 0;
 		}

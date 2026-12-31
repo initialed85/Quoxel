@@ -25,12 +25,13 @@ interface WeaponModel {
 const YAW_ALIGN = Math.PI / 2; // Quake models face +X -> camera looks down -Z
 // View models are authored eye-centred with the barrel pointing straight ahead;
 // Quake renders them shifted right/down (and slightly bigger) like a held gun.
-const GUN_SCALE = 1.32;
-const GUN_YAW = 0.05;
-// where the middle of the gun's silhouette should sit in camera-local units
-const GUN_ANCHOR_X = 5.4;
-const GUN_ANCHOR_Y = -7.2;
-const GUN_PULLBACK = 2.2;
+const GUN_SCALE = 1.16;
+const GUN_YAW = 0.04;
+// Quake view models are authored from the eye (forward = -Z, up = +Y): keep their
+// authored vertical/depth placement and only nudge the horizontal centre so the gun
+// sits held to the right. (Anchoring the bbox centre in Y broke wide/tall models like
+// the rocket launcher, whose bbox centre is far from its grip.)
+const GUN_ANCHOR_X = 5.2;
 
 /**
  * First-person weapon view using the real Quake v_*.mdl models (paletted
@@ -80,11 +81,7 @@ export class WeaponView {
 			this.gunRoot.add(mesh);
 			const muzzle = computeMuzzle(mdl, 0);
 			const bbox = cameraLocalBbox(mdl, 0);
-			const offset = new THREE.Vector3(
-				GUN_ANCHOR_X - ((bbox.minX + bbox.maxX) / 2) * GUN_SCALE,
-				GUN_ANCHOR_Y - ((bbox.minY + bbox.maxY) / 2) * GUN_SCALE,
-				GUN_PULLBACK,
-			);
+			const offset = new THREE.Vector3(GUN_ANCHOR_X - ((bbox.minX + bbox.maxX) / 2) * GUN_SCALE, 0, 0);
 			const frames = mdl.frames.length;
 			const animDuration = Math.min(0.5, Math.max(0.22, frames * 0.05));
 			this.models.push({ def, mdl, mesh, material, muzzle, offset, animDuration });

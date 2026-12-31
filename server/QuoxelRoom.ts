@@ -198,7 +198,8 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 			return;
 		}
 
-		// hitscan (shotguns, single ray, or lightning tick)
+		// hitscan (shotguns, axe melee, single ray, or lightning tick)
+		const maxRange = def.range ?? MAX_FIRE_RANGE;
 		const radiusVoxels = radiusVoxelsFor(def.carveUnits, this.world.voxelSize);
 		const removed: RemovedVoxel[] = [];
 		const hits: EditHit[] = [];
@@ -213,7 +214,7 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 			const ndx = dx / len;
 			const ndy = dy / len;
 			const ndz = dz / len;
-			const hit = raycastVoxel(this.world, ox, oy, oz, ndx, ndy, ndz, MAX_FIRE_RANGE);
+			const hit = raycastVoxel(this.world, ox, oy, oz, ndx, ndy, ndz, maxRange);
 			if (hit) {
 				const hx = ox + ndx * hit.t;
 				const hy = oy + ndy * hit.t;
@@ -222,7 +223,7 @@ export class QuoxelRoom extends Room<{ state: RoomState }> {
 				carveSphere(this.world, centre[0], centre[1], centre[2], radiusVoxels, removed);
 				hits.push({ hx, hy, hz, nx: hit.nx, ny: hit.ny, nz: hit.nz });
 			} else {
-				hits.push({ hx: ox + ndx * MAX_FIRE_RANGE, hy: oy + ndy * MAX_FIRE_RANGE, hz: oz + ndz * MAX_FIRE_RANGE, nx: 0, ny: 0, nz: 0 });
+				hits.push({ hx: ox + ndx * maxRange, hy: oy + ndy * maxRange, hz: oz + ndz * maxRange, nx: 0, ny: 0, nz: 0 });
 			}
 		}
 		if (hits.length === 0) return;

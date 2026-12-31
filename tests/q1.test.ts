@@ -150,7 +150,10 @@ test("converted e1m1 assets load and look sane", { skip: !fs.existsSync(path.joi
 
 test("weapon defs are coherent and their view/projectile models exist", async () => {
 	const { WEAPONS, radiusVoxelsFor } = await import("../shared/weapons");
-	assert.equal(WEAPONS.length, 7);
+	assert.equal(WEAPONS.length, 8);
+	assert.equal(WEAPONS[0].id, "axe");
+	assert.equal(WEAPONS[7].id, "lightning");
+	assert.equal(WEAPONS.find((w) => w.id === "axe")!.ammoMax, 0, "axe is infinite melee");
 	const slots = new Set(WEAPONS.map((w) => w.slot));
 	assert.equal(slots.size, WEAPONS.length);
 	const kinds = new Set(WEAPONS.map((w) => w.kind));
@@ -158,7 +161,8 @@ test("weapon defs are coherent and their view/projectile models exist", async ()
 	// every hitscan/projectile weapon has sensible carving
 	for (const w of WEAPONS) {
 		assert.ok(w.cooldownMs >= 50, `${w.id} cooldown`);
-		assert.ok(w.ammoMax > 0, `${w.id} ammo`);
+		if (w.id === "axe") assert.equal(w.ammoMax, 0, "axe has infinite ammo");
+		else assert.ok(w.ammoMax > 0, `${w.id} ammo`);
 		if (w.kind === "hitscan") {
 			assert.ok(w.pellets >= 1 && w.spread >= 0, `${w.id} pellets/spread`);
 			assert.ok(radiusVoxelsFor(w.carveUnits, 8) >= 1.35, `${w.id} carve radius`);
