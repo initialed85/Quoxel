@@ -29,16 +29,23 @@ function readPaletteTexture(indices: Uint8Array, width: number, height: number, 
 	const rgba = new Uint8Array(width * height * 4);
 	for (let i = 0; i < width * height; i++) {
 		const p = indices[i] * 3;
-		rgba[i * 4] = palette[p];
-		rgba[i * 4 + 1] = palette[p + 1];
-		rgba[i * 4 + 2] = palette[p + 2];
-		rgba[i * 4 + 3] = 255;
+		const r = palette[p];
+		const g = palette[p + 1];
+		const b = palette[p + 2];
+		rgba[i * 4] = r;
+		rgba[i * 4 + 1] = g;
+		rgba[i * 4 + 2] = b;
+		// Quake palette key colour (pure blue, #0000ff) is the skin background /
+		// transparent key — keep it out of the render instead of drawing blue slivers
+		rgba[i * 4 + 3] = r === 0 && g === 0 && b === 255 ? 0 : 255;
 	}
 	const tex = new THREE.DataTexture(rgba, width, height, THREE.RGBAFormat);
 	tex.colorSpace = THREE.SRGBColorSpace;
+	// Nearest sampling + no mipmaps: mipmapping/bilinear would blend the palette key
+	// colour (#0000ff) into silhouette edges and draw a blue fringe. Also authentic.
 	tex.magFilter = THREE.NearestFilter;
-	tex.minFilter = THREE.LinearMipmapLinearFilter;
-	tex.generateMipmaps = true;
+	tex.minFilter = THREE.NearestFilter;
+	tex.generateMipmaps = false;
 	tex.needsUpdate = true;
 	return tex;
 }
@@ -186,7 +193,11 @@ function geometryFor(mdl: Mdl, frame: number): THREE.BufferGeometry {
 	let pi = 0;
 	let ui = 0;
 	for (const tri of mdl.tris) {
-		for (let k = 0; k < 3; k++) {
+		// Quake MDL triangles are wound clockwise; swap the 2nd/3rd vertex to get
+		// three.js' counter-clockwise front faces (otherwise you see through to the
+		// inner/background side of the skin, e.g. the blue shotgun view model).
+		const order = [0, 2, 1];
+		for (const k of order) {
 			const vi = tri.verts[k];
 			positions[pi++] = f.verts[vi * 3];
 			positions[pi++] = f.verts[vi * 3 + 1];
@@ -231,6 +242,7 @@ export function createMdlInstance(mdl: Mdl, frame: number, tint: [number, number
 		vertexColors: true,
 		color: new THREE.Color(tint[0], tint[1], tint[2]),
 		fog: true,
+		alphaTest: 0.5,
 	});
 	const mesh = new THREE.Mesh(mdl.frameGeometry(frame), mat);
 	const inst: MdlInstance = {

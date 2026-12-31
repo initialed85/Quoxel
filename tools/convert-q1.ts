@@ -470,13 +470,26 @@ const lightData = new Uint8Array(lsx * lsy * lsz * 3);
 		if (filled === 0) break;
 	}
 	let unlit = 0;
+	// Quake's RGB lightmaps have some strongly tinted lights; when you amplify them
+	// and diffuse-fill a coarse volume the result reads as psychedelic rainbow
+	// blotches. Keep only a little of the chroma so the lighting reads mostly
+	// neutral/warm like GLQuake, with a hint of coloured mood.
+	const CHROMA = 0.28;
 	for (let cell = 0; cell < totalCells; cell++) {
+		const o = cell * 3;
 		if (!lit[cell]) {
-			lightData[cell * 3] = fallback[0];
-			lightData[cell * 3 + 1] = fallback[1];
-			lightData[cell * 3 + 2] = fallback[2];
+			lightData[o] = fallback[0];
+			lightData[o + 1] = fallback[1];
+			lightData[o + 2] = fallback[2];
 			unlit++;
 		}
+		const r = lightData[o];
+		const g = lightData[o + 1];
+		const b = lightData[o + 2];
+		const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+		lightData[o] = Math.max(0, Math.min(255, Math.round(lum + (r - lum) * CHROMA)));
+		lightData[o + 1] = Math.max(0, Math.min(255, Math.round(lum + (g - lum) * CHROMA)));
+		lightData[o + 2] = Math.max(0, Math.min(255, Math.round(lum + (b - lum) * CHROMA)));
 	}
 	log(`light volume ${lsx}x${lsy}x${lsz}: ${litCells}/${totalCells} cells lit directly, ${unlit} fallback`);
 }

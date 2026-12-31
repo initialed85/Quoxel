@@ -70,6 +70,7 @@ export class WeaponView {
 				color: new THREE.Color(1.0, 0.97, 0.9),
 				fog: false,
 				depthTest: true,
+				alphaTest: 0.5,
 			});
 			const mesh = new THREE.Mesh(mdl.frameGeometry(0), material);
 			mesh.rotation.y = YAW_ALIGN;

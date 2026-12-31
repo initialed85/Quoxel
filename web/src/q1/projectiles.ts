@@ -61,7 +61,7 @@ export class ProjectileView {
 		let spin = false;
 		if (pdef.mdl && this.mdls.has(pdef.mdl)) {
 			const mdl = this.mdls.get(pdef.mdl)!;
-			const material = new THREE.MeshBasicMaterial({ map: mdl.skinTex, vertexColors: true, color: new THREE.Color(1.1, 1.0, 0.92), fog: true });
+			const material = new THREE.MeshBasicMaterial({ map: mdl.skinTex, vertexColors: true, color: new THREE.Color(1.1, 1.0, 0.92), fog: true, alphaTest: 0.5 });
 			mesh = new THREE.Mesh(mdl.frameGeometry(0), material);
 			spin = true;
 		} else if (pdef.explosion) {

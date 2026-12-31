@@ -73,6 +73,7 @@ function buildMdlAvatar(name: string, index: number, muzzleTex: THREE.Texture, m
 		vertexColors: true,
 		color: new THREE.Color(0.95, 0.9, 0.84),
 		fog: true,
+		alphaTest: 0.5,
 	});
 	const standFrames: number[] = [];
 	for (let i = 1; i <= 5; i++) {
