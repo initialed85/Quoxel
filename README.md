@@ -10,6 +10,8 @@ world, voxel debris and sparks, and multiplayer state + destruction sync.
 
 ## Play (phase 1 arena)
 
+Live on home-dev: **https://quoxel.dev.initialed85.cc** (open two tabs to see each other).
+
 ```bash
 npm install
 npm run dev      # vite + colyseus on http://localhost:5173
