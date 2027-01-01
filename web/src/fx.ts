@@ -221,9 +221,9 @@ export class Fx {
 	}
 
 	/** Throw debris cubes out of the voxels that were just destroyed. */
-	spawnDebris(removed: RemovedVoxel[], shotDir: THREE.Vector3, hitX: number, hitY: number, hitZ: number): void {
+	spawnDebris(removed: RemovedVoxel[], shotDir: THREE.Vector3, hitX: number, hitY: number, hitZ: number, maxCount = 110): void {
 		if (removed.length === 0) return;
-		const budget = Math.min(removed.length, 110);
+		const budget = Math.min(removed.length, maxCount);
 		const stride = Math.max(1, Math.floor(removed.length / budget));
 		let spawned = 0;
 		for (let i = 0; i < removed.length && spawned < budget; i += stride) {

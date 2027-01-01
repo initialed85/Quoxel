@@ -353,11 +353,11 @@ function applyEditMessage(msg: EditMessage): void {
 		if (!hit) return;
 		const centre = new THREE.Vector3(hit.hx, hit.hy, hit.hz);
 		if (removed.length > 0) {
-			fx.spawnDebris(removed, new THREE.Vector3(0, 0.35, 0), hit.hx, hit.hy, hit.hz);
-			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: hit.nx, y: hit.ny + 0.5, z: hit.nz }, 55, [1.0, 0.62, 0.25], 520, 0.8);
-			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: 0, y: 1, z: 0 }, 26, [0.46, 0.43, 0.4], 280, 1.3);
-			fx.flashImpact(hit.hx, hit.hy, hit.hz, 2400);
-			fx.addFireball(hit.hx, hit.hy, hit.hz, def.projectile?.radiusUnits ?? 28, 0.3);
+			fx.spawnDebris(removed, new THREE.Vector3(0, 0.35, 0), hit.hx, hit.hy, hit.hz, 190);
+			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: hit.nx, y: hit.ny + 0.5, z: hit.nz }, 80, [1.0, 0.62, 0.25], 700, 0.9);
+			fx.spawnSparks(hit.hx, hit.hy, hit.hz, { x: 0, y: 1, z: 0 }, 40, [0.46, 0.43, 0.4], 380, 1.5);
+			fx.flashImpact(hit.hx, hit.hy, hit.hz, 3200);
+			fx.addFireball(hit.hx, hit.hy, hit.hz, (def.projectile?.radiusUnits ?? 28) * 0.8, 0.34);
 		}
 		const dist = engine.camera.position.distanceTo(centre);
 		const atten = Math.max(0, 1 - dist / 2600);

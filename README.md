@@ -66,8 +66,8 @@ Open a second browser/tab to see another Ranger in the map.
   - **Nailgun / Super Nailgun** — fast server-simulated nail projectiles (10/18 per sec)
     that chip small holes; visible nails with trails.
   - **Grenade Launcher** — arcing projectile (gravity 800), explodes on impact with a
-    ~26u blast, fireball, debris shower and screen shake.
-  - **Rocket Launcher** — straight fast rocket (`missile.mdl`), ~32u explosion.
+    ~104u blast, fireball, debris shower and screen shake.
+  - **Rocket Launcher** — straight fast rocket (`missile.mdl`), ~128u explosion.
   - **Lightning Gun** — continuous fast-tick hitscan with a jagged additive beam, bright
     impact flash and rapid tunnel-carving.
   Server simulates projectiles + carves authoritatively (per-weapon cooldowns, pooled
