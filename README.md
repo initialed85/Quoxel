@@ -73,6 +73,16 @@ Open a second browser/tab to see another Ranger in the map.
   Server simulates projectiles + carves authoritatively (per-weapon cooldowns, pooled
   projectiles, multi-ray hitscan edits) and clients render local visual projectiles,
   beams, explosions and tracers from shared weapon defs.
+- **Monsters & combat** — E1M1's 34 grunts (`monster_army`) and 8 rottweilers
+  (`monster_dog`) spawn from the map entities as server-authoritative enemies
+  (`soldier.mdl` / `dog.mdl` with idle/walk/attack/pain/death frame animation, sight
+  growls, pain/death sounds, light-tinted to match their room). Simple AI: line-of-sight
+  aggro, voxel collision chase with ledge step-up, grunt 3-pellet hitscan bursts
+  (up to ~950u, punished by cover/destruction), dog melee bites. Every weapon damages
+  them (axe 30, shotgun pellets 4 each, nails 18, lightning 12/tick, rocket/grenade
+  blast falloff) with crosshair hit markers + flesh-hit sound; explosions hurt all
+  monsters in their blast radius. Players have **health** (HUD, damage flash, pain
+  sound, death overlay) and server-driven respawn after 2.6s.
 - **Sounds** — Quake WAVs for every weapon (guncock, shotgn2, spike2, grenade, rocket1i,
   lstart, explosions, ricochets, tink, jump/land) extracted by the converter and played
   via WebAudio, with procedural synth SFX as fallback.
@@ -108,7 +118,9 @@ npm start           # production server on :2567 (serves dist/client + websocket
 ## Known limits (phase 2)
 
 - Doors/platforms/buttons are not simulated yet — their submodel brushes are omitted, so
-  doorways are simply open. Monsters (`monster_army` etc.) are not placed yet (AI is phase 4).
+  doorways are simply open. Only E1M1's grunts and dogs are implemented (no ogres/shalraths);
+  monsters don't alert each other or fight each other yet; no monster projectiles.
+  Pickups are scenery only (health/ammo/weapons don't change state yet).
 - Ammo/health boxes are BSP item models (`maps/b_*.bsp`), not yet rendered; MDL item
   pickups (weapons, armor, artifacts) are.
 - Water/lava/slime are treated as air; no swimming.
@@ -122,4 +134,7 @@ npm start           # production server on :2567 (serves dist/client + websocket
 - [x] Phase 3 (early): E1M1 multiplayer (same Colyseus room/edit sync as the arena)
 - [x] Real Quake first-person weapon models + all 7 weapons with unique voxel impacts
 - [ ] Phase 3.5: doors/platforms/triggers, ammo/health BSP items, water/lava
-- [ ] Phase 4: AI — co-op players vs enemies on E1M1
+- [x] Phase 4 (first pass): grunts + dogs with AI, combat, player health/death/respawn
+- [ ] Phase 4.5: monster infighting/alert propagation, more monster types (ogres, shalraths),
+      projectiles for monsters
+- [ ] Pickups (health/ammo/armour/keys), doors/plats/triggers, level exit

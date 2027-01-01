@@ -193,3 +193,32 @@ test("weapon defs are coherent and their view/projectile models exist", async ()
 		}
 	}
 });
+
+test("monster defs are coherent and their models/sounds exist", async () => {
+	const { MONSTERS } = await import("../shared/monsters");
+	assert.equal(MONSTERS.length, 2);
+	const kinds = new Set(MONSTERS.map((m) => m.kind));
+	assert.equal(kinds.size, 2);
+	for (const m of MONSTERS) {
+		assert.ok(m.health > 0 && m.speed > 0, `${m.id} stats`);
+		assert.ok(m.radius > 0 && m.height > 0, `${m.id} box`);
+		assert.ok(m.attackRange > 0 && m.attackCooldownMs >= 300, `${m.id} attack`);
+		assert.ok(m.sounds.death.length > 0 && m.sounds.attack.length > 0, `${m.id} sounds`);
+		if (fs.existsSync(q1Dir)) {
+			assert.ok(fs.existsSync(path.join(q1Dir, "mdl", m.mdl)), `missing monster mdl ${m.mdl}`);
+			for (const list of Object.values(m.sounds)) {
+				for (const key of list as string[]) {
+					assert.ok(fs.existsSync(path.join(q1Dir, "sounds", `${key}.wav`)), `missing monster sound ${key}`);
+				}
+			}
+		}
+	}
+	// e1m1 metadata includes the monsters to spawn
+	if (fs.existsSync(path.join(q1Dir, "e1m1.json"))) {
+		const meta = JSON.parse(fs.readFileSync(path.join(q1Dir, "e1m1.json"), "utf8")) as Q1MapMeta;
+		const counts: Record<string, number> = {};
+		for (const e of meta.entities) if (e.classname.startsWith("monster_")) counts[e.classname] = (counts[e.classname] ?? 0) + 1;
+		assert.equal(counts["monster_army"], 34);
+		assert.equal(counts["monster_dog"], 8);
+	}
+});

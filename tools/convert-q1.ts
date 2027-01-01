@@ -663,6 +663,8 @@ const VIEW_MODELS = ["v_axe.mdl", "v_shot.mdl", "v_shot2.mdl", "v_nail.mdl", "v_
 const PROJECTILE_MODELS = ["grenade.mdl", "missile.mdl"];
 const mdls = new Set<string>([
 	"progs/player.mdl",
+	"progs/soldier.mdl",
+	"progs/dog.mdl",
 	...Object.values(ITEM_MODELS).map((m) => `progs/${m}`),
 	...VIEW_MODELS.map((m) => `progs/${m}`),
 	...PROJECTILE_MODELS.map((m) => `progs/${m}`),
@@ -698,6 +700,18 @@ const SOUNDS = [
 	"misc/h2ohit1.wav",
 	"player/axhit1.wav",
 	"player/axhit2.wav",
+	"soldier/idle.wav",
+	"soldier/sight1.wav",
+	"soldier/pain1.wav",
+	"soldier/pain2.wav",
+	"soldier/sattck1.wav",
+	"soldier/death1.wav",
+	"dog/idle.wav",
+	"dog/dsight.wav",
+	"dog/dattack1.wav",
+	"dog/dpain1.wav",
+	"dog/ddeath.wav",
+	"player/udeath.wav",
 	"player/plyrjmp8.wav", // jump
 	"player/land.wav",
 	"player/land2.wav",

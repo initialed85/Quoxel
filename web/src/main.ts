@@ -29,6 +29,7 @@ import { ItemEntities } from "./q1/items";
 import { parseMdl } from "./q1/mdl";
 import { WeaponView } from "./q1/viewmodel";
 import { ProjectileView } from "./q1/projectiles";
+import { MonsterView, type MonsterEvents } from "./q1/monsters";
 
 const SENSITIVITY = 0.0022;
 const FIXED_STEP = 1 / 120;
@@ -46,6 +47,9 @@ const netDot = document.getElementById("net-dot") as HTMLSpanElement;
 const netStatusEl = document.getElementById("net-status") as HTMLSpanElement;
 const netPlayersEl = document.getElementById("net-players") as HTMLSpanElement;
 const ammoEl = document.getElementById("ammo-count") as HTMLDivElement;
+const healthEl = document.getElementById("health-val") as HTMLDivElement;
+const damageFlashEl = document.getElementById("damage-flash") as HTMLDivElement;
+const deathOverlayEl = document.getElementById("death-overlay") as HTMLDivElement;
 const weaponNameEl = document.getElementById("weapon-name") as HTMLDivElement;
 const weaponsEl = document.getElementById("weapons") as HTMLDivElement;
 const overlayStatus = document.getElementById("overlay-status") as HTMLSpanElement;
@@ -65,6 +69,7 @@ let view: WorldView;
 let weaponView!: WeaponView;
 let projectiles!: ProjectileView;
 let items: ItemEntities | null = null;
+let monsters!: MonsterView;
 let mapName = "e1m1";
 let mapMeta: Q1MapMeta | null = null;
 let carveRadius = 2.5;
@@ -90,6 +95,23 @@ let stepTimer = 0;
 let moveSendTimer = 0;
 let crosshairResetTimer = 0;
 let hitMarkerTimer = 0;
+let myHealth = 100;
+let isDead = false;
+let damageFlashTimer = 0;
+const tmpVecA = new THREE.Vector3();
+
+const monsterEvents: MonsterEvents = {
+	sound: (key, x, y, z, volume) => {
+		tmpVecA.set(x, y, z);
+		const d = engine.camera.position.distanceTo(tmpVecA);
+		const att = Math.pow(Math.max(0, 1 - d / 2600), 1.4);
+		if (att > 0.02 && volume > 0.01) audio.playSample(key, Math.min(1, volume * att * 1.6), 0.94 + Math.random() * 0.12);
+	},
+	death: (x, y, z) => {
+		fx.spawnSparks(x, y + 22, z, { x: 0, y: 0.6, z: 0 }, 26, [0.62, 0.1, 0.07], 280, 0.65);
+		fx.spawnSparks(x, y + 18, z, { x: 0, y: 0.7, z: 0 }, 12, [0.4, 0.35, 0.3], 140, 1.0);
+	},
+};
 
 // ---------- HUD helpers ----------
 function buildWeaponStrip(): void {
@@ -263,6 +285,7 @@ function spreadDirection(fwd: THREE.Vector3, cone: number): THREE.Vector3 {
 }
 
 function doShoot(): void {
+	if (isDead) return;
 	const def = WEAPONS[currentWeapon];
 	const origin = currentEye();
 	const forward = currentForward();
@@ -367,7 +390,10 @@ function applyEditMessage(msg: EditMessage): void {
 			const f = isMe ? 1 : Math.pow(atten, 2) * 0.5;
 			engine.flash(0.07 * f, 0.05 * f, 0.022 * f, 11);
 		}
-		if (isMe) pulseCrosshair(false, removed.length > 0);
+		if (isMe) {
+			pulseCrosshair(false, removed.length > 0 || (msg.enemyHits ?? 0) > 0);
+			if ((msg.enemyHits ?? 0) > 0) audio.playSample("h2ohit1", 0.8, (msg.killed ?? 0) > 0 ? 0.8 : 1.05);
+		}
 		return;
 	}
 
@@ -403,9 +429,10 @@ function applyEditMessage(msg: EditMessage): void {
 	}
 
 	if (isMe) {
-		if (removed.length > 0) {
+		if (removed.length > 0 || (msg.enemyHits ?? 0) > 0) {
 			pulseCrosshair(false, true);
-			if (def.hitSound) audio.playSample(def.hitSound, 0.85, 0.95 + Math.random() * 0.15);
+			if ((msg.enemyHits ?? 0) > 0) audio.playSample("h2ohit1", 0.8, (msg.killed ?? 0) > 0 ? 0.8 : 1.05);
+			else if (def.hitSound) audio.playSample(def.hitSound, 0.85, 0.95 + Math.random() * 0.15);
 			else if (def.kind === "hitscan") audio.impact(0.5);
 			if (def.kind === "hitscan") engine.addShake(0.1);
 		}
@@ -462,10 +489,65 @@ function bindNet(): void {
 
 	net.onState = (state) => {
 		remote.sync(state.players as unknown as { forEach: (cb: (value: never, key: string) => void) => void }, net.mySessionId);
+		const players = state.players as unknown as { get?: (key: string) => { health: number } | undefined; forEach: (cb: (v: never) => void) => void };
+		const me = players.get?.(net.mySessionId);
+		if (me && typeof me.health === "number") {
+			const hp = Math.round(me.health);
+			if (hp < myHealth && hp > 0) {
+				engine.flash(0.09, 0.012, 0.012, 9);
+				engine.addShake(0.25);
+				audio.playSample("pain1", 0.7, 0.95 + Math.random() * 0.1);
+				damageFlashEl.classList.remove("hit");
+				void damageFlashEl.offsetWidth;
+				damageFlashEl.classList.add("hit");
+				damageFlashTimer = 0.18;
+			} else if (hp <= 0 && myHealth > 0) {
+				engine.flash(0.14, 0.01, 0.01, 6);
+				engine.addShake(0.5);
+			}
+			myHealth = hp;
+			healthEl.textContent = `${hp}`;
+			healthEl.classList.toggle("low", hp <= 25);
+			if (hp <= 0 && !isDead) {
+				isDead = true;
+				firing = false;
+				keys.clear();
+				deathOverlayEl.classList.remove("hidden");
+			}
+		}
+		const enemies = state.enemies as unknown as { forEach: (cb: (value: never, key: string) => void) => void } | undefined;
+		if (enemies && monsters) {
+			monsters.sync(enemies, monsterEvents, engine.camera.position, performance.now());
+		}
 	};
 
 	net.onEdit = (msg: EditMessage) => applyEditMessage(msg);
 	net.onShot = (msg: ShotMessage) => handleShot(msg);
+	net.onEnemyShot = (msg) => {
+		const muzzle = new THREE.Vector3(msg.ox, msg.oy, msg.oz);
+		const dist = engine.camera.position.distanceTo(muzzle);
+		const vol = Math.max(0, 1 - dist / 2600);
+		if (vol > 0.02) fx.flashMuzzle(msg.ox, msg.oy, msg.oz, 380, Math.max(0.15, Math.pow(vol, 1.4)));
+		for (const hit of msg.hits) {
+			const hp = new THREE.Vector3(hit.hx, hit.hy, hit.hz);
+			fx.addTracer(muzzle, hp, 0xffd0a0, 0.85, 0.55, 0.075);
+			if (hit.nx !== 0 || hit.ny !== 0 || hit.nz !== 0) {
+				fx.spawnSparks(hit.hx + hit.nx * 2, hit.hy + hit.ny * 2, hit.hz + hit.nz * 2, { x: hit.nx, y: hit.ny, z: hit.nz }, 6, [1.0, 0.72, 0.36], 240, 0.35);
+			}
+		}
+	};
+	net.onRespawn = (msg) => {
+		player.x = msg.x;
+		player.y = msg.y;
+		player.z = msg.z;
+		player.yaw = msg.yaw;
+		player.vx = player.vy = player.vz = 0;
+		player.pitch = 0;
+		isDead = false;
+		myHealth = 100;
+		deathOverlayEl.classList.add("hidden");
+		firing = false;
+	};
 }
 
 // ---------- map loading ----------
@@ -539,6 +621,7 @@ async function buildQ1(name: string): Promise<void> {
 	fx.voxelColours = (type: number) => layerColours[type - 1] ?? [0.5, 0.47, 0.42];
 
 	items = await ItemEntities.load(engine.scene, pack.meta, world, light, fetchBytes);
+	monsters.setLight(light, world);
 	void audio.loadQuakeSamples(Q1_BASE);
 
 	// real Quake ranger model for remote players
@@ -617,7 +700,7 @@ function frame(now: number): void {
 			ammo[currentWeapon] = def.ammoMax;
 			reloadUntil[currentWeapon] = 0;
 		}
-		if (firing && !reloading && now - lastShotAt >= def.cooldownMs) {
+		if (firing && !isDead && !reloading && now - lastShotAt >= def.cooldownMs) {
 			lastShotAt = now;
 			doShoot();
 		}
@@ -669,6 +752,17 @@ function frame(now: number): void {
 		projectiles.update(dt, world);
 		remote.update(dt);
 		items?.update(elapsed, engine.camera.position);
+		const enemiesState = (net.room?.state as { enemies?: unknown } | undefined)?.enemies as
+			| { forEach: (cb: (value: never, key: string) => void) => void }
+			| undefined;
+		if (enemiesState && monsters) {
+			monsters.smooth(dt, enemiesState);
+			monsters.update(dt, now, engine.camera.position, monsterEvents);
+		}
+		if (damageFlashTimer > 0) {
+			damageFlashTimer -= dt;
+			if (damageFlashTimer <= 0) damageFlashEl.classList.remove("hit");
+		}
 
 		if (crosshairResetTimer > 0) {
 			crosshairResetTimer -= dt;
@@ -726,6 +820,13 @@ async function boot(): Promise<void> {
 		projectiles = new ProjectileView();
 		engine.scene.add(projectiles.group);
 	}
+	try {
+		monsters = await MonsterView.load(engine.scene, fetchBytes);
+	} catch (err) {
+		console.warn("[boot] failed to load monster models", err);
+		monsters = new MonsterView();
+		engine.scene.add(monsters.group);
+	}
 	weaponView.setWeapon(currentWeapon);
 
 	try {
@@ -765,6 +866,7 @@ async function boot(): Promise<void> {
 		audio,
 		weaponView,
 		projectiles,
+		monsters,
 		meta: mapMeta,
 		start: () => beginPlay(),
 		shoot: () => {
@@ -792,6 +894,11 @@ async function boot(): Promise<void> {
 			if (on) audio.init();
 		},
 		voxelAt: (x: number, y: number, z: number) => world.get(x, y, z),
+		enemies: () => monsters.debugList(),
+		health: () => myHealth,
+		hurt: (n: number) => {
+			myHealth = Math.max(0, myHealth - n);
+		},
 		stats: () => ({
 			fps: Math.round(fpsSmooth),
 			map: mapName,
@@ -813,6 +920,9 @@ async function boot(): Promise<void> {
 			weaponId: WEAPONS[currentWeapon].id,
 			ammo: ammo[currentWeapon],
 			projectiles: projectiles.count,
+			monsters: monsters.count,
+			health: myHealth,
+			dead: isDead,
 		}),
 	};
 	requestAnimationFrame(frame);

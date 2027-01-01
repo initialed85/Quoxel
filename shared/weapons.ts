@@ -37,6 +37,10 @@ export interface WeaponDef {
 	flash: number; // screen flash strength
 	/** melee range in world units (hitscan kinds only; default unlimited) */
 	range?: number;
+	/** damage per hitscan ray / pellet / lightning tick */
+	damage?: number;
+	/** damage at the centre of a projectile explosion (falls off with distance) */
+	explosionDamage?: number;
 	/** optional extra sound played when the shot actually hits something */
 	hitSound?: string;
 	/** audio sample key (see AudioFx.sampleFiles) */
@@ -61,6 +65,7 @@ export const WEAPONS: WeaponDef[] = [
 		spread: 0,
 		carveUnits: 12,
 		range: 86,
+		damage: 30,
 		recoil: 1.15,
 		shake: 0.22,
 		flash: 0.008,
@@ -81,6 +86,7 @@ export const WEAPONS: WeaponDef[] = [
 		pellets: 6,
 		spread: 0.06,
 		carveUnits: 7,
+		damage: 4,
 		recoil: 1.0,
 		shake: 0.26,
 		flash: 0.06,
@@ -101,6 +107,7 @@ export const WEAPONS: WeaponDef[] = [
 		pellets: 14,
 		spread: 0.095,
 		carveUnits: 7,
+		damage: 4,
 		recoil: 1.7,
 		shake: 0.42,
 		flash: 0.09,
@@ -122,6 +129,7 @@ export const WEAPONS: WeaponDef[] = [
 		spread: 0.008,
 		carveUnits: 6,
 		projectile: { mdl: null, speed: 1050, gravity: 0, radiusUnits: 6, lifeSec: 3, explosion: false },
+		damage: 18,
 		recoil: 0.28,
 		shake: 0.06,
 		flash: 0.015,
@@ -142,6 +150,7 @@ export const WEAPONS: WeaponDef[] = [
 		spread: 0.012,
 		carveUnits: 6,
 		projectile: { mdl: null, speed: 1150, gravity: 0, radiusUnits: 6, lifeSec: 3, explosion: false },
+		damage: 18,
 		recoil: 0.34,
 		shake: 0.07,
 		flash: 0.018,
@@ -162,6 +171,7 @@ export const WEAPONS: WeaponDef[] = [
 		spread: 0.004,
 		carveUnits: 20,
 		projectile: { mdl: "grenade.mdl", speed: 620, gravity: 800, radiusUnits: 104, lifeSec: 5, explosion: true },
+		explosionDamage: 110,
 		recoil: 1.2,
 		shake: 0.3,
 		flash: 0.05,
@@ -182,6 +192,7 @@ export const WEAPONS: WeaponDef[] = [
 		spread: 0.004,
 		carveUnits: 24,
 		projectile: { mdl: "missile.mdl", speed: 880, gravity: 0, radiusUnits: 128, lifeSec: 5, explosion: true },
+		explosionDamage: 120,
 		recoil: 1.5,
 		shake: 0.4,
 		flash: 0.065,
@@ -201,6 +212,7 @@ export const WEAPONS: WeaponDef[] = [
 		pellets: 1,
 		spread: 0.0,
 		carveUnits: 7,
+		damage: 12,
 		recoil: 0.12,
 		shake: 0.05,
 		flash: 0.02,

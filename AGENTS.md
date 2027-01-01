@@ -53,6 +53,16 @@ Quake 1 in the browser, everything small destructible voxels. Three.js + TS + Co
   models; authored eye-centred so we anchor each model bottom-right via bbox,
   rotation.y=π/2); `web/src/q1/projectiles.ts` renders grenade/missile MDLs + nails.
   Radius helper `radiusVoxelsFor` floors at 1.35 voxels so every hit chips voxels.
+- Monsters: `shared/monsters.ts` defs (grunt = `soldier.mdl`, dog = `dog.mdl`); server
+  spawns from meta entities (`monster_army`/`monster_dog`) into `state.enemies`
+  (EnemyStateSchema: kind/x/y/z/yaw/anim 0 idle 1 walk 2 attack 3 pain 4 dead). AI runs
+  inside the 33ms simulation interval (every ~66ms): LOS raycast → chase via
+  `moveBoxAxis` + step-up → attack (grunt hitscan burst broadcasts `enemyShot`, dog
+  melee) → damagePlayer (schema health, respawn after 2.6s via `respawn` message to the
+  client). Player shots check `rayHitEnemy` before the wall ray (hit stops on monster,
+  no carve; `enemyHits`/`killed` in EditMessage for hit markers); explosions call
+  `explodeAt` for radius-falloff damage. Client: `web/src/q1/monsters.ts` interpolates,
+  animates frames from MDL frame-name prefixes, emits sound/death events.
 - MDL: `web/src/q1/mdl.ts` parses IDPO v6 (paletted skins via `palette.lmp`, frames
   converted Quake(x,y,z) → engine(x,z,-y)); `items.ts` renders item entities bobbing/spinning;
   `remotePlayers.ts` uses `player.mdl` ranger (yawOffset +π/2, mesh y+24 for feet anchor).

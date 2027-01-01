@@ -1,6 +1,6 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { ROOM_NAME } from "../../shared/constants";
-import type { EditMessage, FireMessage, RoomState, ShotMessage } from "../../shared/net/schema";
+import type { EditMessage, EnemyShotMessage, FireMessage, RespawnMessage, RoomState, ShotMessage } from "../../shared/net/schema";
 
 export type NetStatus = "connecting" | "connected" | "offline" | "disconnected";
 
@@ -13,6 +13,8 @@ export class Net {
 
 	onEdit?: (msg: EditMessage) => void;
 	onShot?: (msg: ShotMessage) => void;
+	onEnemyShot?: (msg: EnemyShotMessage) => void;
+	onRespawn?: (msg: RespawnMessage) => void;
 	onState?: (state: RoomState) => void;
 	onStatus?: (status: NetStatus) => void;
 
@@ -36,6 +38,8 @@ export class Net {
 			room.onMessage("*", (type, payload) => {
 				if (type === "edit") this.onEdit?.(payload as EditMessage);
 				else if (type === "shot") this.onShot?.(payload as ShotMessage);
+				else if (type === "enemyShot") this.onEnemyShot?.(payload as EnemyShotMessage);
+				else if (type === "respawn") this.onRespawn?.(payload as RespawnMessage);
 			});
 			room.onStateChange((state) => {
 				this.onState?.(state);

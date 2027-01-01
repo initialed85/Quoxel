@@ -55,11 +55,13 @@ export function playerCollides(world: VoxelWorld, x: number, y: number, z: numbe
  * The box is treated as [coord - half, coord + half] horizontally and
  * [coord, coord + height] vertically.
  */
-export function moveAxis(
+/** Move an axis-aligned box (half-width halfW, height h, feet at y) along one axis. */
+export function moveBoxAxis(
 	world: VoxelWorld,
 	x: number,
 	y: number,
 	z: number,
+	halfW: number,
 	height: number,
 	axis: "x" | "y" | "z",
 	delta: number,
@@ -79,7 +81,7 @@ export function moveAxis(
 		const nx = axis === "x" ? p : x;
 		const ny = axis === "y" ? p : y;
 		const nz = axis === "z" ? p : z;
-		return playerCollides(world, nx, ny, nz, height);
+		return boxCollides(world, nx - halfW, ny, nz - halfW, nx + halfW, ny + height, nz + halfW);
 	};
 
 	while (Math.abs(remaining) > 1e-9) {
@@ -90,17 +92,15 @@ export function moveAxis(
 			pos = next;
 			continue;
 		}
-
 		// Snap flush against the blocking voxel face
 		if (axis === "x" || axis === "z") {
-			const half = PLAYER_HALF_WIDTH;
 			const O = axis === "x" ? OX : OZ;
 			if (step > 0) {
-				const voxelFace = Math.floor((next + half - O) / V) * V + O;
-				next = voxelFace - half - 1e-3;
+				const voxelFace = Math.floor((next + halfW - O) / V) * V + O;
+				next = voxelFace - halfW - 1e-3;
 			} else {
-				const voxelFace = (Math.floor((next - half - O) / V) + 1) * V + O;
-				next = voxelFace + half + 1e-3;
+				const voxelFace = (Math.floor((next - halfW - O) / V) + 1) * V + O;
+				next = voxelFace + halfW + 1e-3;
 			}
 		} else {
 			if (step > 0) {
@@ -120,6 +120,60 @@ export function moveAxis(
 		break;
 	}
 	return { pos, blocked: anyBlocked };
+}
+
+export function moveAxis(
+	world: VoxelWorld,
+	x: number,
+	y: number,
+	z: number,
+	height: number,
+	axis: "x" | "y" | "z",
+	delta: number,
+): { pos: number; blocked: boolean } {
+	return moveBoxAxis(world, x, y, z, PLAYER_HALF_WIDTH, height, axis, delta);
+}
+
+/** Ray vs axis-aligned box (feet at y, half width hw, height h): returns t along unit dir or null. */
+export function rayBox(
+	ox: number,
+	oy: number,
+	oz: number,
+	dx: number,
+	dy: number,
+	dz: number,
+	minX: number,
+	minY: number,
+	minZ: number,
+	maxX: number,
+	maxY: number,
+	maxZ: number,
+	maxDist = Infinity,
+): number | null {
+	let tmin = 0;
+	let tmax = maxDist;
+	const axes: Array<[number, number, number, number]> = [
+		[ox, dx, minX, maxX],
+		[oy, dy, minY, maxY],
+		[oz, dz, minZ, maxZ],
+	];
+	for (const [o, d, lo, hi] of axes) {
+		if (Math.abs(d) < 1e-9) {
+			if (o < lo || o > hi) return null;
+			continue;
+		}
+		let t1 = (lo - o) / d;
+		let t2 = (hi - o) / d;
+		if (t1 > t2) {
+			const tmp = t1;
+			t1 = t2;
+			t2 = tmp;
+		}
+		tmin = Math.max(tmin, t1);
+		tmax = Math.min(tmax, t2);
+		if (tmin > tmax) return null;
+	}
+	return tmin;
 }
 
 /**

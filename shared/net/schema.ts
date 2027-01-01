@@ -14,15 +14,31 @@ export const PlayerStateSchema = schema(
 		onGround: t.boolean(),
 		fireSeq: t.number(),
 		weapon: t.number(),
+		health: t.number(),
 	},
 	"PlayerState",
 );
 export type PlayerState = InstanceType<typeof PlayerStateSchema>;
 
+/** Replicated monster state. position = feet centre; anim: 0 idle, 1 walk, 2 attack, 3 pain, 4 dead */
+export const EnemyStateSchema = schema(
+	{
+		kind: t.uint8(),
+		x: t.number(),
+		y: t.number(),
+		z: t.number(),
+		yaw: t.number(),
+		anim: t.uint8(),
+	},
+	"EnemyState",
+);
+export type EnemyState = InstanceType<typeof EnemyStateSchema>;
+
 /** Root room state. */
 export const RoomStateSchema = schema(
 	{
 		players: t.map(PlayerStateSchema),
+		enemies: t.map(EnemyStateSchema),
 	},
 	"RoomState",
 );
@@ -67,6 +83,27 @@ export interface EditMessage {
 	edits: number[];
 	/** projectile id when this edit was caused by a projectile impact */
 	projId?: string;
+	/** how many monsters this shot damaged / killed (for the shooter's hit marker) */
+	enemyHits?: number;
+	killed?: number;
+}
+
+/** Server -> clients: a monster fired (tracers + muzzle flash). */
+export interface EnemyShotMessage {
+	enemyId: string;
+	kind: number;
+	ox: number;
+	oy: number;
+	oz: number;
+	hits: EditHit[];
+}
+
+/** Server -> one client: teleport (respawn) after dying. */
+export interface RespawnMessage {
+	x: number;
+	y: number;
+	z: number;
+	yaw: number;
 }
 
 /** Server -> clients: a projectile was launched (render it locally). */
